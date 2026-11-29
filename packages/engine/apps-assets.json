@@ -1,15 +1,15 @@
 {
   "about": "Where each file of build/apps-assets comes from and what its bytes are. The emulated bar serves these as /ext/apps_assets to the firmware's GUI and system apps; one set serves every firmware version, and a file a later release added says which (\"since\"): the emulated BUSY Bar on an older firmware does not have it (packages/server/firmware.mjs, appsAssetFile). build.mjs checks the folder against this list before it builds anything, and stops if a file is there and not listed, listed and not there, or has other bytes than the sha256 here.",
   "firmware": {
-    "version": "1.4.1",
-    "commit": "28c175b3b5c8cda231582d07b276690eaf94a136"
+    "version": "1.5.1",
+    "commit": "2847aa037360490a2e7806fcc5c03f2ac3544bb3"
   },
   "origins": {
     "firmware-build": "Taken from the output of the firmware's own build (fbt, target f22: build/f22-firmware-D/resources/apps_assets) on 2026-10-23 and 2026-10-26. fbt converts each PNG to .image, each .zip of frames to .anim and each WAV to .snd, and copies fonts and scripts as they are. Which firmware commit that build was made from was not recorded. build.mjs --assets-from <that folder> takes these files again and records their new sha256 here.",
     "bar": "Read by hand from a BUSY Bar running release 1.3.1 on 2026-11-09, file by file: GET /api/storage/read?path=/ext/apps_assets/<file>. They are converted files of the same kinds, as release 1.3.1 has them on a bar. The build never replaces them.",
-    "firmware-converter": "Converted by hand on 2026-11-16 from its PNG with the firmware's own converter, as fbt's ImageConverter runs it (scripts/image.py -f BIN: lib/lvgl/scripts/LVGLImage.py, from_png, adjust_stride(align=1), to_bin). The same conversion of the 84 other PNGs of assets/shared/images/external gives, byte for byte, the files of shared/images that came from a firmware build. Firmware 1.4.1 added this image (since: 1.4.1)."
+    "firmware-converter": "Converted by hand on 2026-11-16 from its PNG with the firmware's own converter, as fbt's ImageConverter runs it (scripts/image.py -f BIN: lib/lvgl/scripts/LVGLImage.py, from_png, adjust_stride(align=1), to_bin). The same conversion of the 84 other PNGs of assets/shared/images/external gives, byte for byte, the files of shared/images that came from a firmware build. Firmware 1.4.1 added this image (since: 1.4.1). The front display's power-on animation of 1.5.1 (power_on/animations/front_power_on_72x16.anim) was converted on 2026-11-28 from its .zip with the firmware's own scripts/seq2anim.py, as fbt's AnimationConverter runs it; the same conversion of 1.4.1's .zip gives, byte for byte, the file read from the bar on 1.3.1. 1.5.1 retuned the animation for the display's gamma (a44b577a, FW-1291): the one set serves 1.5.1's file to 1.3.1 and 1.4.1 too. The emulator draws no power-on animation on any firmware (native/emu_system.c: a blank screen), so only a read of the file through the storage API tells them apart."
   },
-  "source": "The file in the firmware repository, at the commit above, that the asset is made from. Between releases 1.3.1 and 1.4.1 the firmware's assets outside the local web changed in one file only: 1.4.1 added assets/shared/images/external/back_arrow_front_7x7.png.",
+  "source": "The file in the firmware repository, at the commit above, that the asset is made from. Between releases 1.3.1 and 1.4.1 the firmware's assets outside the local web changed in one file only: 1.4.1 added assets/shared/images/external/back_arrow_front_7x7.png. Between 1.4.1 and 1.5.1 in one file only: assets/animations/power_on/front_power_on_72x16.zip (a44b577a).",
   "sha256": "SHA-256 of the file in build/apps-assets.",
   "files": {
     "about/images/about_ce_back_24x24.image": { "origin": "bar", "source": "assets/images/external/about/about_ce_back_24x24.png", "sha256": "e49e99b0b0c5bd7cc6bed963932a02edc182b18519256dd6e21f4534927a02a4" },
@@ -97,7 +97,7 @@
     "matter_settings/images/matter_back_21x21.image": { "origin": "bar", "source": "assets/images/external/matter_settings/matter_back_21x21.png", "sha256": "5c606564586ca81d69d8cd9b0419f4670f58c6e6667986668561cd6e01f29a5f" },
     "matter_settings/images/matter_text_back_42x8.image": { "origin": "bar", "source": "assets/images/external/matter_settings/matter_text_back_42x8.png", "sha256": "caff967b7fc56217253fcdbe2d400051d7014743854be85bdaee48f7c0949503" },
     "power_on/animations/back_power_on_148x80.anim": { "origin": "bar", "source": "assets/animations/power_on/back_power_on_148x80.zip", "sha256": "75e69254b756b8925692c382c8cebedb36aa83461b03d61d5bac165ff22ac233" },
-    "power_on/animations/front_power_on_72x16.anim": { "origin": "bar", "source": "assets/animations/power_on/front_power_on_72x16.zip", "sha256": "e551d2f8678dccf36c420e3be5eee900a30d93088c5c9032f72c7d11fc1c3f32" },
+    "power_on/animations/front_power_on_72x16.anim": { "origin": "firmware-converter", "source": "assets/animations/power_on/front_power_on_72x16.zip", "sha256": "369f8ca641882937b9febac3aded3f7e66095d85cd1a33cfa65dbcc971aae7ca" },
     "settings/animations/settings_front_13x13.anim": { "origin": "bar", "source": "assets/animations/settings/settings_front_13x13.zip", "sha256": "fb27c0621190538ae71c70474a345e7396958607b3ef11261b20e87bfd7f5629" },
     "settings/images/settings_back_12x12.image": { "origin": "bar", "source": "assets/images/external/settings/settings_back_12x12.png", "sha256": "f2e52ee53da7a1b60cfbbee123fadf0061b7453eb1151c602789acab8ed683e7" },
     "settings/images/settings_back_18x18.image": { "origin": "bar", "source": "assets/images/external/settings/settings_back_18x18.png", "sha256": "5e9a9e69847367faaace837fdb64d854aaf8f918d7d1799c2d1ad969a72e6559" },

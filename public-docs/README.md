@@ -100,8 +100,9 @@ A chat client that cannot run commands, such as Claude Desktop, gets the emulato
   Delete), the chosen app with its folder, Copy prompt for AI, Run and its Settings, Catalog and Files, and its
   console.
 - **The BUSY Bar's own code.** The JavaScript runtime, the drawing, the system screens and the BUSY Bar's local web are the
-  code of firmware 1.4.1 or 1.3.1 ([firmwares](#firmwares)), compiled to WebAssembly. Their frames are compared with a
-  BUSY Bar on 1.3.1, pixel by pixel. The local web, with your app's settings page, opens from Open in Local Web at the
+  code of firmware 1.5.1, 1.4.1 or 1.3.1 ([firmwares](#firmwares)), compiled to WebAssembly. Their frames are compared
+  with BUSY Bars on 1.3.1 and 1.4.1, pixel by pixel; 1.5.1's with 1.4.1's where 1.5.1 did not change them, until a
+  BUSY Bar on 1.5.1 is recorded. The local web, with your app's settings page, opens from Open in Local Web at the
   end of the app's Settings tab (or BUSY Bar → App Settings in the menu, Cmd+, or Ctrl+,), or at http://127.0.0.1:8640
   in a browser.
 - **The BUSY Bar's speed and limits.** Your app's JavaScript takes the time it would take on a BUSY Bar, and the same memory,
@@ -127,8 +128,9 @@ GitHub) or an app package (.tgz): [in the window](first-app.md#in-the-window). A
 
 ## Firmwares
 
-The emulator has the two latest released firmwares of the BUSY Bar: 1.4.1 (API 27.15.0) and 1.3.1 (API 27.14.0). It
-runs 1.4.1 unless you switch. BUSY Bars that have not updated still run 1.3.1.
+The emulator has the three released firmwares of the BUSY Bar that run apps: 1.5.1 (API 27.16.0), 1.4.1 (API
+27.15.0) and 1.3.1 (API 27.14.0). It runs 1.5.1 unless you switch. BUSY Bars that have not updated still run 1.4.1 or
+1.3.1.
 
 What 1.4.1 changes for apps:
 
@@ -138,20 +140,28 @@ What 1.4.1 changes for apps:
 - A response header with an empty value no longer restarts the BUSY Bar.
 - A short Back keeps the app's screen.
 
+What 1.5.1 changes for apps (its JavaScript is that of 1.4.1):
+
+- `fetch` sends HTTP/1.1. A chunked answer reaches the app without its framing; a HEAD, 204 or 304 answer has no body.
+- Clearing the app's screen (`DELETE /api/display/draw`) is refused with 409 while the BUSY or CUSTOM timer runs.
+- The BUSY Bar's screens for an app that fails to start or has no settings say it in new words.
+
 Switching works like a firmware update: your apps, their data and their settings stay. The emulator starts on the
 firmware it last ran.
 
-- **In the window:** pick a firmware in the "Firmware 1.4.1" list under the BUSY Bar's name. It takes effect at the
+- **In the window:** pick a firmware in the "Firmware 1.5.1" list under the BUSY Bar's name. It takes effect at the
   next restart of the BUSY Bar. Until then Restart BUSY Bar is white, and the line under the uptime beside it says
-  "Next: firmware 1.3.1".
-- **On the command line:** `busy-emulator firmware` shows what runs. `busy-emulator firmware use previous` switches
-  at once, and `busy-emulator firmware use latest` switches back.
+  "Next: firmware 1.4.1".
+- **On the command line:** `busy-emulator firmware` shows what runs. `busy-emulator firmware use previous` (1.4.1) or
+  `busy-emulator firmware use 1.3.1` switches at once, and `busy-emulator firmware use latest` switches back.
 
 An app's `api_version` is the oldest API it needs. A firmware with an older API refuses to install or start the app.
-On 1.3.1 the Apps list marks such an app "Needs firmware 1.4.1", and its Run offers to switch.
+On 1.3.1 the Apps list marks an app of API 27.15.0 "Needs firmware 1.4.1", the oldest firmware that runs it, and its
+Run offers to switch.
 
-If the app needs nothing that only 1.4.1 has, set `api_version` to "27.14.0". Then it runs on both firmwares and on
-BUSY Bars that have not updated. The catalog accepts an `api_version` up to the API of the latest firmware.
+If the app needs nothing that only 1.4.1 has, set `api_version` to "27.14.0". Then it runs on all three firmwares and on
+BUSY Bars that have not updated. Nothing an app can use needs 27.16.0. The catalog accepts an `api_version` up to the
+API of the latest firmware.
 
 ## More
 

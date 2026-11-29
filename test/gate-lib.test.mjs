@@ -138,6 +138,11 @@ test("a comparison suite's skips without a reason count as such, and no allowed 
   const unpublished = "a recording left out of the public tree (test/unpublished.json)";
   assert.deepEqual(sortSkips(new Map([[unpublished, 1]])).unexpected, [[unpublished, 1]]);
   assert.deepEqual(sortSkips(new Map([[unpublished, 1]]), { exported: true }).unexpected, []);
+  // A scene 1.5.1 changed, waiting for EMU-372's recording: allowed, in a release's gate too (beta.8); another
+  // firmware or task in its place is not.
+  const awaiting = "awaiting a recording of a BUSY Bar on 1.5.1 (EMU-372): 62f5e7f5 (FW-1233) changed it";
+  for (const release of [false, true]) assert.equal(sortSkips(new Map([[awaiting, 1]]), { release }).allowed[0]?.layer, "recordings of a BUSY Bar on firmware 1.5.1");
+  for (const other of ["awaiting a recording of a BUSY Bar on 1.6.1 (EMU-372): x", "awaiting a recording of a BUSY Bar on 1.5.1 (EMU-999): x"]) assert.deepEqual(sortSkips(new Map([[other, 1]])).unexpected, [[other, 1]]);
 });
 
 test("a comparison suite's skips with a reason are sorted like a test's", () => {

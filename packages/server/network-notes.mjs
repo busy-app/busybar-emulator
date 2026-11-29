@@ -3,7 +3,7 @@
 // or HTML body, a bare "Inactivity timeout", "out of memory" with no word of the response that caused it. These notes
 // name the request and say what to change. They go to the log as "App <id>: emulator: ...", like the device's others.
 //
-// What they say about the bar is the firmware's behavior, read from its code (1.3.1 and 1.4.1): lib/fetch/fetch.c does
+// What they say about the bar is the firmware's behavior, read from its code (1.3.1, 1.4.1, 1.5.1): lib/fetch/fetch.c does
 // not follow redirects; js_readable_stream.c ends a reader's read() with { done: true, value: <the error text> } when a
 // response fails in its middle; js_fetch_body_methods.c collects the whole body before text() or json() turn it into a
 // string or objects in the app's heap. How a failure rejects depends on the firmware: 1.3.1 rejects fetch(), text()
@@ -19,7 +19,12 @@ const FAILURES = Object.freeze({
   "Failed to establish TLS connection":
     "the TLS handshake failed. The BUSY Bar trusts only the certificate authorities in its firmware's list (Mozilla's, assets/shared/ca/cacert.pem), and so does the emulator",
   "Failed to connect to server": "the name did not resolve (or the BUSY Bar has no Wi-Fi)",
-  "Incomplete response body": "the connection closed before the body reached its Content-Length",
+  "Incomplete response body": "the connection closed before the body was whole (its Content-Length, or the last chunk of a chunked one)",
+  // From 1.5.1 (lib/fetch speaks HTTP/1.1: 190b7e43, FW-1283).
+  "Chunked transfer error": "the server's chunked body broke its framing (a chunk's size or the line end after it)",
+  "Unsupported Transfer-Encoding": "the server sent a Transfer-Encoding other than chunked (gzip, for one), which the BUSY Bar does not read",
+  "Unsupported informational response": "the server answered with a 1xx status first, which the BUSY Bar does not take",
+  "Invalid or missing response header": "the connection ended before a whole response head, or the head was malformed (Content-Length and Transfer-Encoding together, a header twice)",
   "Connection timeout": "the server did not accept the connection",
   "socket error": "the connection failed or was closed before an answer",
 });

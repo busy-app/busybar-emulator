@@ -253,6 +253,8 @@ if (fitOnly) {
   if (!bar) throw new Error(`bar-speed.json has no speed of a BUSY Bar on firmware ${running}`);
   const r = await run();
   console.log(`speed probe: ${bar.source.bar} (${bar.source.firmware}) vs emulator ${addr}`);
+  // A firmware without a probe of its own takes another's numbers until a task records it (bar-speed.json, borrowed).
+  if (bar.borrowed) console.log(`  (not a recording of a BUSY Bar on ${running}: ${bar.borrowed.from}'s numbers until ${bar.borrowed.task}, as bar-speed.json says why)`);
   console.log(`  ${"".padEnd(31)} ${"bar".padStart(8)} ${"emulator".padStart(9)}  ratio  allowed`);
   let passed = 0;
   let failed = 0;

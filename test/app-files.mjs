@@ -299,13 +299,17 @@ export const EXPECTED = {
     ...AUDIO,
   },
 };
+// 1.5.1 has 1.4.1's lines until EMU-372 asks a BUSY Bar on 1.5.1: none of the code they go through changed
+// (api_storage.c, api_audio.c, the app's sandbox in js_app_launcher_api.c, js_runner), and the emulator answers an
+// app's request to the BUSY Bar itself without lib/fetch, whose HTTP/1.1 (190b7e43) is the one change on that way.
+EXPECTED["1.5.1"] = EXPECTED["1.4.1"];
 
 /** Each line of a probe (probeAppFiles) against EXPECTED for `firmware`, as [name, ok, detail]. */
 export function compareAppFiles(firmware, got) {
   const want = EXPECTED[firmware];
   if (!want) return [[`app files: firmware ${firmware}`, false, `no line in EXPECTED of test/app-files.mjs for firmware ${firmware}`]];
   const show = (v) => (typeof v === "string" && v.length > 80 ? `${v.slice(0, 80)}… (${v.length})` : JSON.stringify(v));
-  const source = (name) => (firmware === "1.4.1" && NOT_FROM_THE_BAR[name] ? ` (${NOT_FROM_THE_BAR[name]})` : "");
+  const source = (name) => (firmware === "1.5.1" ? ` (1.4.1's BUSY Bar until EMU-372${NOT_FROM_THE_BAR[name] ? `; ${NOT_FROM_THE_BAR[name]}` : ""})` : firmware === "1.4.1" && NOT_FROM_THE_BAR[name] ? ` (${NOT_FROM_THE_BAR[name]})` : "");
   const lines = Object.entries(want).map(([name, value]) => [`app files: ${name}`, got[name] === value, `${got[name] === value ? show(value) : `want ${show(value)} | emulator ${show(got[name])}`}${source(name)}`]);
   // Not compared: the emulator's own, for the task.
   lines.push(["app files: A fromCharCode(0..255) (not measured on a BUSY Bar)", true, `${got["A fromCharCode(0..255)"]}, file ${show(got["file a-chars0.bin"])}`]);

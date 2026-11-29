@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
+import { builtPackageProblem } from "../projects/app-package.mjs";
 import { busyCliScript, fixFontMaps, installArguments, networkFailure, plainText, readProject, tail, usesPnpm } from "../projects/node-tools.mjs";
 import { checkSettingsSchema, MINIMAL_EXAMPLE, problemText } from "../projects/settings-schema.mjs";
 import { createHash } from "node:crypto";
@@ -305,6 +306,46 @@ export function buildFailureHint(ctx, project, run, otherwise) {
     return "busy-cli packs with Windows' own tar.exe, which takes no path with letters outside the system's code page: move the project to a folder whose path has only Latin letters.";
   }
   return otherwise;
+}
+
+/**
+ * The archive busy-cli build has just made, read whole (EMU-369): a CliError when it cannot be read to its end
+ * (broken_package) or holds macOS's own "._*" and .DS_Store files (mac_files), else null. The same for every command
+ * that builds (build, dev): a package like that is not called built.
+ */
+export function builtPackageFault(ctx, project, file) {
+  let bytes;
+  try {
+    bytes = readFileSync(file);
+  } catch (e) {
+    return new CliError("broken_package", `busy-cli build said it made ${file}, but it cannot be read (${e?.code ?? e?.message ?? e}).`, `Run ${commandFor(ctx, project, "build")} again.`, { file });
+  }
+  const problem = builtPackageProblem(bytes);
+  if (!problem) return null;
+  if (problem.code === "broken_package") {
+    return new CliError("broken_package", `busy-cli build made ${file}, but the archive cannot be read whole: ${problem.message}.`, `Run ${commandFor(ctx, project, "build")} again; if it fails the same way, build the project in a folder on the computer's own disk.`, { file });
+  }
+  const listed = (names) => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+  const sources = [...new Set(problem.entries.map((entry) => sourceOfEntry(project, entry)))];
+  const hint =
+    ctx.platform === "darwin"
+      ? "busy-cli did not pack with the emulator's tar, which leaves these files out, so building again gives the same archive: another tar " +
+        "came first on PATH, or busy-cli packed it by other means. Move the project to the computer's own disk, where macOS makes no \"._\" " +
+        `files, delete the .DS_Store files Finder left there, and build it with ${commandFor(ctx, project, "build")}.`
+      : `Delete them from the project (${listed(sources)}): they are files of macOS, not of the app. Then run ${commandFor(ctx, project, "build")} again.`;
+  return new CliError("mac_files", `busy-cli build packed ${problem.message} into ${file}: ${listed(problem.entries)}.`, hint, { file, entries: problem.entries, sources });
+}
+
+/**
+ * Where in the project a file of the package came from, for the person to find it: busy-cli copies appmeta/ of the
+ * app's folder (src/, or the project's own folder without one) as it is, and that is the folder macOS's files reach
+ * the package by (the other files it sorts by kind, leaving out names that start with "."). Any other entry is named
+ * as it is in the package, under the app's folder.
+ */
+function sourceOfEntry(project, entry) {
+  const app = existsSync(path.join(project.dir, "src")) ? "src/" : "";
+  const inside = entry.split("/").slice(1).join("/");
+  return `${app}${inside || entry}`;
 }
 
 // ---- npm and the network (create-offline)

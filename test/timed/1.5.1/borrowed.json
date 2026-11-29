@@ -1,0 +1,13 @@
+{
+  "$comment": "Scenes of 1.5.1 compared with another firmware's recording, because no BUSY Bar on 1.5.1 was recorded yet (EMU-372). timed.mjs reads this file (own-emulator.mjs recordingOf), compares the scene with test/timed/<from>/<scene>.json and says so on its line. Not a recording of a bar on 1.5.1.",
+  "*": {
+    "from": "1.4.1",
+    "why": "no BUSY Bar on 1.5.1 was recorded yet (EMU-372)",
+    "compared": "git diff 28c175b3 (1.4.1) 2847aa03 (1.5.1) of busybar-firmware is empty for lib/anim_file, lib/xpm, lib/lvgl, the anim player (applications/services/gui/modules/anim_player.c and .h), gui.c, widget.c and the fonts; canvas.c and api_display.c changed only in the answer to DELETE /api/display/draw (736bf05b), which no scene sends. The runtime is 1.4.1's byte for byte. The emulator built from 1.5.1 plays every scene at 1.4.1's frames and pace (28.11)."
+  },
+  "off": {
+    "from": "1.3.1",
+    "why": "1.4.1 lends off from 1.3.1 (test/timed/1.4.1/borrowed.json): the scene powers the bar off, which was not allowed when 1.4.1 was recorded",
+    "compared": "git diff 28c175b3 (1.4.1) 2847aa03 (1.5.1) is empty for everything the scene draws with (applications/main/soft_off, assets/animations/soft_off, the anim player, lib/anim_file, lib/xpm, applications/services/desktop, front_display, input, gui.c, widget.c, lib/lvgl), and 1.4.1's own word on 1.3.1 holds (test/timed/1.4.1/borrowed.json)."
+  }
+}

@@ -1,11 +1,11 @@
 // The look at an app package before it is installed (app-package.mjs): its app's manifest read in memory, and the
 // packages refused, each with its reason: broken, an absolute or ".." path, too big, a bad manifest, no app.
 import assert from "node:assert/strict";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { test } from "node:test";
 
 import { targz } from "../../../../test/package.mjs";
-import { checkAppPackage, MAX_PACKAGE_BYTES } from "../app-package.mjs";
+import { builtPackageProblem, checkAppPackage, MAX_PACKAGE_BYTES } from "../app-package.mjs";
 
 const MANIFEST = { format_version: 1, id: "app.you.clock", name: "Clock", version: "1.2.0", api_version: "0.1.0" };
 const app = (manifest = MANIFEST, folder = "app.you.clock", more = {}) => ({ [`${folder}/appmeta/manifest.json`]: JSON.stringify(manifest), [`${folder}/scripts/main.js`]: "draw();\n", ...more });
@@ -59,4 +59,21 @@ test("refused, each with its reason: broken, an absolute or .. path, too big, a 
   assert.match(problem(targz({ "app.you.clock/appmeta/manifest.json": "{ not json", "app.you.clock/scripts/main.js": "x" })).message, /is not JSON/);
   assert.equal(problem(targz({ "app.you.clock/appmeta/manifest.json": JSON.stringify(MANIFEST) })).code, "no_app", "no scripts/main.js");
   assert.equal(problem(targz({ "readme.txt": "hello" })).code, "no_app");
+});
+
+// EMU-369: what busy-cli build has just made is read whole before it is called built. On exFAT macOS keeps every
+// file's attributes in a "._" file beside it, in dist/ too, and the system's tar packed those as ordinary files.
+test("a package just built: read to its end, with no ._* or .DS_Store of macOS; else what is wrong", () => {
+  assert.equal(builtPackageProblem(targz(app())), null);
+  assert.equal(builtPackageProblem(targz(app(MANIFEST, "app.you.clock", { "app.you.clock/images/a._b.png": "png" }))), null, "._ only at the start of a name");
+  const mac = builtPackageProblem(targz(app(MANIFEST, "app.you.clock", { "app.you.clock/scripts/._main.js": "x", "app.you.clock/.DS_Store": "x", "app.you.clock/._dir/x.png": "x" })));
+  assert.equal(mac.code, "mac_files");
+  assert.deepEqual(mac.entries.sort(), ["app.you.clock/.DS_Store", "app.you.clock/._dir/", "app.you.clock/._dir/x.png", "app.you.clock/scripts/._main.js"]);
+  assert.match(mac.message, /4 files macOS made by itself/);
+  // Cut short: in the gzip stream, and a tar without its end (gzipped whole).
+  const whole = targz(app());
+  assert.deepEqual(builtPackageProblem(whole.subarray(0, whole.length - 20)), { code: "broken_package", message: "its gzip stream is cut off or damaged" });
+  const tar = gunzipSync(whole);
+  assert.deepEqual(builtPackageProblem(gzipSync(tar.subarray(0, 1024 + 100))), { code: "broken_package", message: "the archive ends before its end, or is no archive" });
+  assert.equal(builtPackageProblem(Buffer.alloc(0)).code, "broken_package");
 });

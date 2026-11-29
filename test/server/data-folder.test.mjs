@@ -140,7 +140,18 @@ for (const [where, folder] of volumes) {
     assert.deepEqual(again.chosenFirmware(), { version: null, problem: null });
     again.chooseFirmware("1.4.1");
     assert.deepEqual(again.chosenFirmware(), { version: "1.4.1", problem: null });
-    assert.deepEqual(JSON.parse(readFileSync(join(root, "bar", "chosen-firmware.json"), "utf8")), { version: "1.4.1" });
+    assert.deepEqual(JSON.parse(readFileSync(join(root, "bar", "chosen-firmware.json"), "utf8")), { version: "1.4.1", pinned: true });
+    // The latest is no record: the next start runs the latest of whichever emulator starts (EMU-371).
+    again.chooseFirmware(null);
+    assert.equal(existsSync(join(root, "bar", "chosen-firmware.json")), false);
+    assert.deepEqual(again.chosenFirmware(), { version: null, problem: null });
+    // Records of 0.1.0-beta.6 and beta.7, which wrote every choice by its number: their latest, 1.4.1, is the latest;
+    // their previous, 1.3.1, stays.
+    writeFileSync(join(root, "bar", "chosen-firmware.json"), '{"version":"1.4.1"}');
+    assert.deepEqual(again.chosenFirmware(), { version: null, problem: null });
+    writeFileSync(join(root, "bar", "chosen-firmware.json"), '{"version":"1.3.1"}');
+    assert.deepEqual(again.chosenFirmware(), { version: "1.3.1", problem: null });
+    again.chooseFirmware("1.4.1");
     const nonce = JSON.parse(readFileSync(again.lockFile, "utf8")).nonce;
     again.updateRecord({ firmware: "1.4.1", apiVersion: "27.14.0" });
     const rewritten = JSON.parse(readFileSync(again.lockFile, "utf8"));

@@ -88,6 +88,8 @@ export const WEB_LICENSES = Object.freeze({
   "@pinia/nuxt": { version: "0.10.1", license: "MIT", upstream: "https://github.com/vuejs/pinia" },
   "@stylistic/eslint-plugin": { version: "5.7.1", license: "MIT", upstream: "https://github.com/eslint-stylistic/eslint-stylistic" },
   eslint: { version: "9.35.0", license: "MIT", upstream: "https://github.com/eslint/eslint" },
+  // Since 1.5.1 (checked on the npm registry on 28 Nov 2026).
+  "eslint-plugin-tailwindcss": { version: "4.4.0", license: "MIT", upstream: "https://github.com/francoismassart/eslint-plugin-tailwindcss" },
   gifenc: { version: "1.0.3", license: "MIT", upstream: "https://github.com/mattdesl/gifenc" },
   "gifuct-js": { version: "2.1.2", license: "MIT", upstream: "https://github.com/matt-way/gifuct-js" },
   konva: { version: "10.2.5", license: "MIT", upstream: "https://github.com/konvajs/konva" },

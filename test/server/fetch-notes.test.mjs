@@ -107,10 +107,11 @@ setInterval(function () {}, 1000);`);
     await until("the end of the stream", () => /log: (done|read error|error)/.test(server.out()), 30000);
     // The firmware's js_readable_stream.c: no rejection, a done with the error's text, and reader.closed rejected: with
     // the string "cancelled" on 1.3.1 (checked on a bar), with TypeError("Stream error") since 7afbacbd and d111b6e1 on
-    // 1.4.1 (by its code; not checked on a bar).
+    // 1.4.1 (by its code; not checked on a bar), and on 1.5.1, whose runtime is 1.4.1's. Node's server sends this body
+    // chunked to the HTTP/1.1 request of 1.5.1: the app gets its one byte all the same.
     assert.match(server.out(), new RegExp(`${ID} log: got 1`));
     assert.match(server.out(), new RegExp(`${ID} log: done Inactivity timeout`));
-    const closed = { "1.3.1": "cancelled", "1.4.1": "TypeError: Stream error" }[firmware];
+    const closed = { "1.3.1": "cancelled", "1.4.1": "TypeError: Stream error", "1.5.1": "TypeError: Stream error" }[firmware];
     await until("reader.closed", () => server.out().includes(`${ID} log: closed ${closed}`), 5000);
     assert.ok(
       server.out().includes(`App ${ID}: emulator: GET http://127.0.0.1:${source.port}/stall ended after 1 byte of its body with "Inactivity timeout": no data came for 5 s`),
@@ -118,9 +119,9 @@ setInterval(function () {}, 1000);`);
     );
     assert.match(server.out(), /a reader of res\.body gets \{ done: true, value: "Inactivity timeout" \}, not an error/);
     // The note says what this firmware does, as the app's own line above shows it.
-    const said = { "1.3.1": 'reject with this string; a reader', "1.4.1": 'reject with a TypeError with this message; a reader' }[firmware];
+    const said = { "1.3.1": 'reject with this string; a reader', "1.4.1": 'reject with a TypeError with this message; a reader', "1.5.1": 'reject with a TypeError with this message; a reader' }[firmware];
     assert.ok(server.out().includes(said), server.out());
-    assert.ok(server.out().includes(`reader.closed rejects with ${{ "1.3.1": '"cancelled"', "1.4.1": 'TypeError("Stream error")' }[firmware]}`), server.out());
+    assert.ok(server.out().includes(`reader.closed rejects with ${{ "1.3.1": '"cancelled"', "1.4.1": 'TypeError("Stream error")', "1.5.1": 'TypeError("Stream error")' }[firmware]}`), server.out());
     assert.equal(server.err(), "");
   });
 

@@ -68,7 +68,7 @@ async function expectServer(cli, { firmware, dataDir, fast = false }) {
 test("--port and --data: the default firmware at bar speed, the five start-up lines, the BUSY Bar's log with the time", async (t) => {
   const dataDir = tempDir(t);
   const cli = await run(t, ["--port", String(port(0)), "--data", dataDir]);
-  const base = await expectServer(cli, { firmware: "1.4.1", dataDir });
+  const base = await expectServer(cli, { firmware: "1.5.1", dataDir });
   // What happens on the bar is printed with the time of day in front.
   await installApp(base, "app.test.cli", "setInterval(function () {}, 1000);");
   await until("the log line", () => cli.lines().length > 5);
@@ -93,7 +93,7 @@ test("--firmware, --fast and --verbose", async (t) => {
 test("without --verbose such a request is not printed", async (t) => {
   const dataDir = tempDir(t);
   const cli = await run(t, ["--port", String(port(0)), "--data", dataDir]);
-  const base = await expectServer(cli, { firmware: "1.4.1", dataDir });
+  const base = await expectServer(cli, { firmware: "1.5.1", dataDir });
   assert.equal((await get(`${base}/api/no/such/thing`)).status, 404);
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(cli.lines().length, 5);
@@ -138,7 +138,7 @@ test("an unknown firmware and a port that is not a number: a line that says so a
   const dataDir = join(tempDir(t), "data");
   const unknown = await run(t, ["--port", String(port(0)), "--data", dataDir, "--firmware", "no-such-firmware"]);
   assert.equal(await unknown.exited(), 1);
-  assert.equal(unknown.stderr(), 'Unknown firmware "no-such-firmware". The emulator has: 1.4.1, 1.3.1 (emulator/packages/engine/firmware.json).\n');
+  assert.equal(unknown.stderr(), 'Unknown firmware "no-such-firmware". The emulator has: 1.5.1, 1.4.1, 1.3.1 (emulator/packages/engine/firmware.json).\n');
   // --verbose adds where it failed.
   const verbose = await run(t, ["--port", String(port(0)), "--data", dataDir, "--firmware", "no-such-firmware", "--verbose"]);
   assert.equal(await verbose.exited(), 1);
@@ -243,7 +243,7 @@ test("what the BUSY Bar says while it starts comes after the start-up lines, wit
   writeFileSync(join(aside, "appmeta", "manifest.json"), JSON.stringify({ format_version: 1, id: "app.f.back", name: "Back", version: "0.1.0", api_version: "27.0.0" }));
   writeFileSync(join(aside, "scripts", "main.js"), "setInterval(function () {}, 1000);");
   const cli = await run(t, ["--port", String(port(0)), "--data", dataDir]);
-  await expectServer(cli, { firmware: "1.4.1", dataDir });
+  await expectServer(cli, { firmware: "1.5.1", dataDir });
   await until("the BUSY Bar's line", () => cli.lines().length > 5);
   assert.match(cli.lines()[0], /^BUSY Bar emulator: http:\/\/127\.0\.0\.1:\d+ /);
   assert.match(cli.lines()[5], /^\d\d:\d\d:\d\d Put app\.f\.back 0\.1\.0 back: an install that did not finish had moved it aside$/);
@@ -261,7 +261,7 @@ test("so does what it says of a data folder whose volume it cannot look at", { s
   chmodSync(bar, 0o555);
   const cli = await run(t, ["--port", String(port(0)), "--data", dataDir]);
   try {
-    await expectServer(cli, { firmware: "1.4.1", dataDir });
+    await expectServer(cli, { firmware: "1.5.1", dataDir });
     await until("the BUSY Bar's line", () => cli.lines().length > 5);
     assert.match(cli.lines()[0], /^BUSY Bar emulator: /);
     assert.match(cli.lines()[5], /^\d\d:\d\d:\d\d Could not check whether the data folder's volume keeps file attributes/);

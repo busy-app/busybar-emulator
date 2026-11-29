@@ -13,6 +13,8 @@
 //     first such folder, in the order the archive makes them, is the app, as on the bar.
 // What the bar installs all the same but the author would want to know is a note: macOS's "._*" files (AppleDouble,
 // packed by tar on macOS without COPYFILE_DISABLE=1), entries the bar skips (links, PAX headers), a wrong gzip CRC.
+import { gunzipSync } from "node:zlib";
+
 import { nameParts, readPackage, UnpackError } from "../tar.mjs";
 
 /** The most a package may hold: the bar takes 100 MiB (MAX_UPLOAD_FILE_SIZE). */
@@ -131,4 +133,37 @@ export function checkAppPackage(bytes, { maxBytes = MAX_PACKAGE_BYTES } = {}) {
   }
   if (firstProblem) throw new PackageProblem("bad_manifest", `The package's app manifest is not one the BUSY Bar installs: ${firstProblem}.`, REBUILD);
   throw new PackageProblem("no_app", "The package holds no app: no folder at its top has scripts/main.js and appmeta/manifest.json.", "Choose an app package, as busy-cli build makes it (dist/<id>.tgz).");
+}
+
+/** A name macOS puts in a folder by itself: "._X" (the attributes of X, on exFAT, FAT and network disks) or Finder's .DS_Store. */
+export const isMacClutter = (name) => name.startsWith("._") || name === ".DS_Store";
+
+/**
+ * What is wrong with a package busy-cli build has just made (EMU-369), or null: { code, message, entries? }.
+ * broken_package: the gzip stream ends before its end, or the tar is not read to its end record; read strictly, unlike
+ * the bar's reader, which installs what a cut archive holds. mac_files: it holds "._*" or .DS_Store files (`entries`,
+ * their paths), which macOS made in the build's folder and the system's tar packed. The installer reads such an
+ * archive, but macOS's own tar takes each "._X" entry for the attributes of the entry after it, and when it is the
+ * last one says "Truncated input file".
+ */
+export function builtPackageProblem(bytes) {
+  if (!bytes?.length) return { code: "broken_package", message: "the archive is empty" };
+  let tar = bytes;
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+    try {
+      tar = gunzipSync(bytes, { maxOutputLength: MAX_PACKAGE_BYTES * 4 });
+    } catch (e) {
+      return { code: "broken_package", message: e?.code === "ERR_BUFFER_TOO_LARGE" ? "the archive is too large to read" : "its gzip stream is cut off or damaged" };
+    }
+  }
+  let entries;
+  try {
+    ({ entries } = readPackage(tar));
+  } catch (e) {
+    if (e instanceof UnpackError) return { code: "broken_package", message: READ_FAULTS[e.message] ?? e.message };
+    throw e;
+  }
+  const clutter = entries.filter((entry) => entry.type !== "x" && entry.type !== "g" && entry.name.split("/").some(isMacClutter)).map((entry) => entry.name);
+  if (clutter.length) return { code: "mac_files", message: `it holds ${clutter.length} ${clutter.length === 1 ? "file" : "files"} macOS made by itself`, entries: clutter };
+  return null;
 }

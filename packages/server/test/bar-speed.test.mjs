@@ -38,9 +38,16 @@ test("bar-speed.json names each firmware's bar as probeSource does and holds no 
   for (const [firmware, bar] of Object.entries(bars)) {
     assert.deepEqual(Object.keys(bar.source).sort(), ["bar", "firmware", "recorded"]);
     const version = bar.source.bar.match(/^BUSY Bar, firmware (\S+)$/)?.[1];
-    assert.equal(version, firmware, "source.bar is the model and the firmware the bar ran, the one it is filed under");
+    // A firmware not yet measured takes another's recording as it is, and says whose and until which task (borrowed).
+    const from = bar.borrowed ? bar.borrowed.from : firmware;
+    if (bar.borrowed) {
+      assert.match(bar.borrowed.task, /^EMU-\d+$/);
+      assert.ok(bars[from] && !bars[from].borrowed, `${firmware} borrows from ${from}, a recording of a BUSY Bar of its own`);
+      assert.deepEqual({ ...bar, borrowed: undefined }, { ...bars[from], borrowed: undefined }, `${firmware}: ${from}'s numbers, unchanged`);
+    }
+    assert.equal(version, from, "source.bar is the model and the firmware the bar ran, the one it is filed under (or lent by)");
     assert.equal(bar.source.bar, probeSource({ version, commit_hash: bar.source.firmware }).bar);
-    assert.equal(bar.model.firmware, firmware, "the work was counted in the runtime of the same firmware");
+    assert.equal(bar.model.firmware, from, "the work was counted in the runtime of the same firmware");
   }
   assert.equal(serials(readFileSync(file, "utf8")), 0, "bar-speed.json holds a serial number");
 });

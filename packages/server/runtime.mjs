@@ -625,6 +625,8 @@ export class AppRuntime {
       body,
       // The ports of this computer the app may reach; none unless the emulator was told (local-access.mjs).
       access: this.localAccess,
+      // lib/fetch of this firmware: HTTP/1.1 from 1.5.1 (http-client.mjs, HTTP_1_1_FROM_API).
+      api: this.firmware.apiVersion,
       onRefused: (refusal) => {
         response.refused = true;
         this.onRefused?.(url, refusal);

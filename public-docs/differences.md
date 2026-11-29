@@ -107,13 +107,20 @@ The emulator notes some mistakes of an app in its log (`busy-emulator logs`) tha
 
 ## Other differences we know of
 
-- **Two firmwares, both ways.** On a BUSY Bar, the firmware changes with an update. The emulator has 1.4.1 and 1.3.1
-  and switches between them in either direction while it runs. Your apps stay, as after an update
+- **Three firmwares, every way.** On a BUSY Bar, the firmware changes with an update. The emulator has 1.5.1, 1.4.1
+  and 1.3.1 and switches between them in any direction while it runs. Your apps stay, as after an update
   ([firmwares](README.md#firmwares)).
+- **1.5.1 is not yet compared with a BUSY Bar of its own.** Its screens, its API answers and its speed are compared
+  with a BUSY Bar on 1.4.1 where 1.5.1 did not change them, and the rest is read from its code: HTTP/1.1 and chunked
+  answers in `fetch`, the 409 of a screen clear while the BUSY timer runs, the new screens for an app's errors. The
+  power-on animation, which 1.5.1 retuned for the front display's gamma, is a blank screen in the emulator on every
+  firmware.
+- **One set of system pictures for all firmwares.** Read through `/api/storage`, the power-on animation's file
+  (`/ext/apps_assets/power_on/animations/front_power_on_72x16.anim`) is 1.5.1's on 1.4.1 and 1.3.1 too.
 - **The BUSY Bar's speed is a model.** Your app's JavaScript takes the time it would take on a BUSY Bar. The time is
   counted from the work the app does (the instructions it runs, the memory it takes), not from your computer's speed.
   Each firmware has its own rates, measured on the same BUSY Bar on USB: 1.3.1 on 9 November 2026, 1.4.1 on 16
-  November 2026. On 1.4.1 a step of JavaScript took 1.5 % less, building a string the same, a draw of a short text the
+  November 2026; 1.5.1, whose JavaScript runtime is that of 1.4.1, takes 1.4.1's rates until it is measured. On 1.4.1 a step of JavaScript took 1.5 % less, building a string the same, a draw of a short text the
   same, and a draw of a full 72x16 frame 13 % less (39.5 ms against 45.3 ms): its API costs less per byte of the request.
   The model also has a fitted term for what a frame of an animating app takes beyond its JavaScript and its draw,
   12.5 ms on 1.3.1 and 25 ms on 1.4.1: the app's JavaScript right after a draw's answer is held back by up to that

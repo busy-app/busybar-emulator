@@ -2,7 +2,7 @@
 // folders the releases wrote (data-folders/): they read what a person keeps, see none of it lost when the folder is
 // moved to this format, and name what an update lost.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -78,3 +78,46 @@ test("the data checks name what an update lost: an app, its settings, its data, 
   assert.ok(!existsSync(path.join(root, "shell")));
 });
 
+
+// The firmware a BUSY Bar runs after an update (EMU-371). 0.1.0-beta.6 and beta.7 recorded every choice by its
+// number, their latest (1.4.1) too: such a BUSY Bar follows this release's latest. Their previous (1.3.1) stays, and
+// a firmware switched to here is pinned by its number, the latest by no record at all.
+test("a BUSY Bar of beta.6 or beta.7 on their latest runs this release's latest after the update; one on 1.3.1 stays on it", { timeout: 120_000 }, async (t) => {
+  const { startServer } = await import("../../packages/server/server.mjs");
+  const { firmwareChoices } = await import("../../packages/server/firmware.mjs");
+  const { latest } = firmwareChoices();
+  const chosenFile = (root) => path.join(root, "bar", "chosen-firmware.json");
+  const runs = async (root) => {
+    const lines = [];
+    const server = await startServer({ port: 0, dataDir: root, barSpeed: false, log: (line) => lines.push(line) });
+    try {
+      const said = await fetch(`${server.control.url}/_emu/firmware`, { headers: server.controlHeaders() }).then((r) => r.json());
+      return { firmware: server.firmware.name, notice: said.notice ?? null, server };
+    } catch (e) {
+      await server.stop();
+      throw e;
+    }
+  };
+  // beta.6's folder, switched to its previous, 1.3.1: it stays.
+  const kept = released(t, "beta.6");
+  assert.equal(readState(kept.root).chosenFirmware, "1.3.1");
+  const onOld = await runs(kept.root);
+  assert.deepEqual([onOld.firmware, onOld.notice], ["1.3.1", null]);
+  await onOld.server.stop();
+  // The same folder as beta.6 or beta.7 left it after `firmware use latest`: their latest's number, not pinned.
+  writeFileSync(chosenFile(kept.root), '{"version":"1.4.1"}\n');
+  const onLatest = await runs(kept.root);
+  assert.deepEqual([onLatest.firmware, onLatest.notice], [latest, null]);
+  // Switched to 1.4.1 here: pinned; back to the latest: no record.
+  const control = async (version) => (await fetch(`${onLatest.server.control.url}/_emu/firmware`, { method: "POST", headers: { ...onLatest.server.controlHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ version }) })).status;
+  assert.equal(await control("1.4.1"), 200);
+  assert.deepEqual(JSON.parse(readFileSync(chosenFile(kept.root), "utf8")), { version: "1.4.1", pinned: true });
+  assert.equal(await control("latest"), 200);
+  assert.equal(existsSync(chosenFile(kept.root)), false);
+  await onLatest.server.stop();
+  // A pinned 1.4.1 is 1.4.1 at the next start.
+  writeFileSync(chosenFile(kept.root), '{"version":"1.4.1","pinned":true}\n');
+  const pinned = await runs(kept.root);
+  assert.deepEqual([pinned.firmware, pinned.notice], ["1.4.1", null]);
+  await pinned.server.stop();
+});

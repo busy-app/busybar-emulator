@@ -27,7 +27,7 @@ import { packageRefusal } from "../firmware.mjs";
 import { blockedNetwork, emulatorStatus, ready } from "../lifecycle.mjs";
 import { fontWarnings, fontWarningText } from "../../projects/font-check.mjs";
 import { asciiJson, CliError } from "../output.mjs";
-import { again, barApiVersion, buildFailureHint, commandFor, ensureDependencies, fixBusyCli, installedFromProject, projectAt, remember, requireTrust, requireValidSettings, runTool, shown, toolFailed, TRUST_OPTION } from "../project.mjs";
+import { again, barApiVersion, buildFailureHint, builtPackageFault, commandFor, ensureDependencies, fixBusyCli, installedFromProject, projectAt, remember, requireTrust, requireValidSettings, runTool, shown, toolFailed, TRUST_OPTION } from "../project.mjs";
 
 /** How long --once looks at the app after its start, and how often. */
 const LOOK_MS = 1000;
@@ -59,7 +59,7 @@ function shownEvent(event) {
     case "build_failed":
     case "install_failed":
     case "run_failed":
-      if (event.code === "api_mismatch") {
+      if (event.code === "api_mismatch" || event.code === "broken_package" || event.code === "mac_files") {
         return [line("failed", event.message), event.hint, ...(event.watching ? [line("watch", "still watching: save a file to try again. The app on the BUSY Bar is as it was.")] : [])].join("\n");
       }
       return [
@@ -202,6 +202,14 @@ export default {
         // saving the file again would not help.
         const way = buildFailureHint(ctx, project, build.run, null);
         return failed("build_failed", cycle, "busy-cli build", build.run, way ?? `Fix what busy-cli says, then ${options.once ? `run ${self} again` : "save the file: the round starts again"}.`, way);
+      }
+
+      // As build does: the archive read whole, before it is installed (EMU-369).
+      const built = packageOf(project);
+      const fault = built ? builtPackageFault(ctx, project, built) : null;
+      if (fault) {
+        say("build_failed", { cycle, tool: "busy-emulator", code: fault.code, exit_code: null, message: fault.message, output: "", hint: fault.hint, watching: !options.once });
+        return { ok: false, error: fault };
       }
 
       // As build does: a font the build could not bundle, which the app would fail on only when it runs.

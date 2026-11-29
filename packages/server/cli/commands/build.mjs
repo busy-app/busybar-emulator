@@ -16,6 +16,12 @@
 // --tgz-name or --emit dir makes none there, and says so. busy-cli's --addr (the address the app talks to, the BUSY Bar it
 // runs on) is a BUSY Bar's: an app on the emulated BUSY Bar reaches it as on a BUSY Bar, and the option is not taken.
 //
+// After the build the archive is read whole (EMU-369): one that is cut short or not a tar to its end fails the build
+// (broken_package), and so does one with macOS's own "._*" or .DS_Store files in it (mac_files). On exFAT, FAT and
+// network disks macOS keeps every file's attributes in a "._" file beside it, also in dist/ while busy-cli builds
+// there; the system's tar packed them as ordinary files, and macOS's tar then read the archive as cut short. The tar
+// the emulator puts first in PATH on macOS leaves them out (../../projects/node-tools.mjs).
+//
 // After the build the sources are read for a font the build could not bundle (`warnings`, font_not_bundled): the app
 // would fail on it only when it runs (../../projects/font-check.mjs). A warning, never a failure.
 import { existsSync, readFileSync } from "node:fs";
@@ -24,7 +30,7 @@ import path from "node:path";
 import { fontWarnings, fontWarningText } from "../../projects/font-check.mjs";
 import { busyCliScript, busyCliVersion } from "../../projects/node-tools.mjs";
 import { CliError } from "../output.mjs";
-import { barApiVersion, buildFailureHint, commandFor, ensureDependencies, fixBusyCli, projectAt, remember, requireTrust, requireValidSettings, runTool, shown, toolFailed, TRUST_OPTION } from "../project.mjs";
+import { barApiVersion, buildFailureHint, builtPackageFault, commandFor, ensureDependencies, fixBusyCli, projectAt, remember, requireTrust, requireValidSettings, runTool, shown, toolFailed, TRUST_OPTION } from "../project.mjs";
 
 export default {
   name: "build",
@@ -78,6 +84,12 @@ export default {
     const named = options.tgzName === undefined ? `${project.id}.tgz` : options.tgzName.replaceAll("{id}", project.id ?? "{id}").replaceAll("{version}", version ?? "{version}");
     const there = options.emit === "dir" || !project.id ? null : path.resolve(options.out === undefined ? path.join(project.dir, "dist") : path.resolve(sys.cwd(), options.out), named);
     const built = elsewhere ? (there && existsSync(there) ? there : null) : file && existsSync(file) ? file : null;
+    // The archive read whole, before it is called built (EMU-369): one cut short, or with macOS's own files in it.
+    const fault = built ? builtPackageFault(ctx, project, built) : null;
+    if (fault) {
+      fault.extra = { ...fault.extra, output };
+      throw fault;
+    }
     // A font the build could not see: the app would fail on it when it runs (../../projects/font-check.mjs).
     const fonts = fontWarnings(project.dir);
     const warning = fontWarningText(fonts);

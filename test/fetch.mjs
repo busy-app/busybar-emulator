@@ -1,6 +1,7 @@
 // An app's requests to the network, against a server of this test's own: what the firmware's lib/fetch does and the
-// emulator's client (packages/server/http-client.mjs) repeats — HTTP/1.0, the firmware's headers, no redirects, the body as it
-// comes, "Inactivity timeout" after 5 s without body data, "Incomplete response body".
+// emulator's client (packages/server/http-client.mjs) repeats — HTTP/1.0 (HTTP/1.1 from 1.5.1), the firmware's
+// headers, no redirects, the body as it comes (a chunked body without its framing from 1.5.1), "Inactivity timeout"
+// after 5 s without body data, "Incomplete response body".
 //
 //   node emulator/test/fetch.mjs [--firmware 1.3.1]  in the emulator's runtime (the firmware's own, as for the server)
 //   node emulator/test/fetch.mjs --bar [10.0.4.20]   the same app on a bar, which must reach this computer
@@ -18,6 +19,10 @@
 // says so. Every firmware the emulator has must have a recording: 1.4.1 (495af1db, FW-1243) percent-encodes the URL,
 // cuts the fragment off, sends "/?x=1" for a URL without a path, refuses user:password@ and sends a name in small
 // letters, none of which FIRMWARE_URLS says.
+//
+// A firmware without a recording of its own may be compared with another's, changed as its source says (LENT): 1.5.1
+// with 1.4.1's, the request line HTTP/1.1 (190b7e43, FW-1283), until EMU-372 records a BUSY Bar on 1.5.1. The line
+// says so.
 //
 // A recording with `cases` (EMU-351) is also the reference for the cases themselves: each one's outcome (status and
 // text, or the error), what the server received for it byte for byte (the computer's address and port put back as
@@ -42,6 +47,7 @@ import { join } from "node:path";
 import { commandLine } from "../packages/server/arguments.mjs";
 import { loadFirmware } from "../packages/server/firmware.mjs";
 import { probeSource } from "../packages/server/bar-speed.mjs";
+import { speaksHttp11 } from "../packages/server/http-client.mjs";
 import { createLocalAccess } from "../packages/server/local-access.mjs";
 import { AppRuntime } from "../packages/server/runtime.mjs";
 import { recordingsRoot, totals } from "./own-emulator.mjs";
@@ -92,6 +98,9 @@ if (bar && !barIsLocal) {
 }
 
 const seen = {};
+const CHUNKED = "5\r\nhello\r\n7;x=1\r\n, world\r\n0\r\nX-Trailer: 1\r\n\r\n";
+// The firmware's lib/fetch speaks HTTP/1.1 and reads a chunked body from API 27.16.0 (1.5.1); before it HTTP/1.0.
+const http11 = speaksHttp11(firmware.apiVersion);
 // A raw server: the test needs the request as it was sent and answers a Node http server would not give.
 const server = net.createServer((socket) => {
   let text = "";
@@ -111,6 +120,8 @@ const server = net.createServer((socket) => {
       return socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${echo.length}\r\n\r\n`), echo]));
     }
     if (path === "/ok") return socket.end(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\n\r\nhello`);
+    // A chunked body, with an extension and a trailer: from 1.5.1 the app gets "hello, world", before it the framing.
+    if (path === "/chunked") return socket.end(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n${CHUNKED}`);
     // A header with nothing after its colon, as api.coinbase.com sends access-control-expose-headers (issue 1).
     if (path === "/empty-header") return socket.end(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nX-Empty:\r\nContent-Length: 2\r\n\r\nhi`);
     if (path === "/redirect") return socket.end(`HTTP/1.1 302 Found\r\nLocation: /ok\r\nContent-Length: 0\r\n\r\n`);
@@ -174,6 +185,16 @@ const FIRMWARE_URLS = {
   "url-scheme-capitals": { status: 200, text: "GET /u/scheme HTTP/1.0\nHost: {host}" },
   "url-name-capitals": { status: 200, host: "HTTPBIN.ORG", url: "http://HTTPBIN.ORG/anything/name-in-capitals" },
 };
+// A firmware compared with another's recording until it has its own: which, why, and how its source changes the answers.
+const LENT = {
+  "1.5.1": {
+    from: "1.4.1",
+    // The URL is read as in 1.4.1: js_fetch_request.c, lib/toolbox/url.c and mongoose's src/url.c did not change.
+    why: "1.4.1's recorded answer with HTTP/1.1 in the request line (190b7e43); 1.5.1's own is EMU-372's",
+    answer: (value) => (typeof value?.text === "string" ? { ...value, text: value.text.replace(/ HTTP\/1\.0\n/, " HTTP/1.1\n") } : value),
+    received: (text) => text.replace(/^(\S+ \S+) HTTP\/1\.0\r\n/, "$1 HTTP/1.1\r\n"),
+  },
+};
 const serverPort = server.address().port;
 // A value with this computer's address and the server's port put back as {host} and {port}: the same on a bar and here.
 const general = (value) => JSON.parse(JSON.stringify(value).replaceAll(`${address}:${serverPort}`, "{host}:{port}").replaceAll(address, "{host}"));
@@ -192,6 +213,7 @@ const run = (name, path, init, read) =>
     .then((r) => (read ? read(r) : r.text().then((text) => ({ status: r.status, text }))))
     .then((value) => report(name, value), (e) => report(name, { error: String(e && e.message !== undefined ? e.message : e) }));
 run("ok", "/ok");
+run("chunked", "/chunked");
 run("post", "/ok", { method: "POST", headers: { "X-Test": "1" }, body: "abc" });
 run("redirect", "/redirect", undefined, (r) => r.text().then((text) => ({ status: r.status, location: r.headers.get("location"), text })));
 run("short", "/short");
@@ -235,7 +257,7 @@ ${online ? `fetch(${JSON.stringify(ONLINE_URL)}).then((r) => r.json().then((j) =
 `;
 
 const APP = "app.probe.fetch";
-const COUNT = 8 + Object.keys(URLS).length + (online ? 1 : 0);
+const COUNT = 9 + Object.keys(URLS).length + (online ? 1 : 0);
 const results = {};
 if (bar) {
   const api = async (method, path, body) => {
@@ -294,7 +316,7 @@ if (bar) {
 // rejected fetch (busy-app/busybar-firmware#1154). bcf04fed "[FW-1287] Handle HTTP headers with empty value (#1156)",
 // in 1.4.1, reads it as "". In a run of its own, since on 1.3.1 it ends the app. A firmware not in this table fails
 // the check until its line is written from its source.
-const EMPTY_HEADER = { "1.3.1": "fatal", "1.4.1": "answered" };
+const EMPTY_HEADER = { "1.3.1": "fatal", "1.4.1": "answered", "1.5.1": "answered" };
 let emptyHeader;
 if (!bar) {
   const lines = [];
@@ -331,7 +353,10 @@ const r = results;
 const plain = seen["GET /ok"] ?? "";
 const request = seen["POST /ok"] ?? "";
 check("ok", r.ok?.value?.status === 200 && r.ok.value.text === "hello", "a plain answer");
-check("ok", /^GET \/ok HTTP\/1\.0\r\n/.test(plain) && /\r\nConnection: close\r\n/.test(plain) && /\r\nUser-Agent: Mozilla\/5\.0 /.test(plain) && !/accept-encoding/i.test(plain), "HTTP/1.0 with the firmware's headers, no Accept-Encoding");
+const version = http11 ? "HTTP/1.1" : "HTTP/1.0";
+check("ok", plain.startsWith(`GET /ok ${version}\r\n`) && /\r\nConnection: close\r\n/.test(plain) && /\r\nUser-Agent: Mozilla\/5\.0 /.test(plain) && !/accept-encoding/i.test(plain), `${version} with the firmware's headers, no Accept-Encoding`);
+// By the firmware's source (lib/fetch/fetch.c): not yet compared with a BUSY Bar (EMU-372 for 1.5.1).
+check("chunked", r.chunked?.value?.status === 200 && r.chunked.value.text === (http11 ? "hello, world" : CHUNKED), http11 ? "a chunked body reaches the app without its framing (fetch_chunked.c)" : "a chunked body reaches the app as it came, framing and all (no Transfer-Encoding before 1.5.1)");
 check("post", r.post?.value?.status === 200 && /\r\nContent-length: 3\r\n/.test(request) && /\r\nX-Test: 1\r\n/i.test(request) && /\r\nX-busybar-fetch: js\r\n/i.test(request) && request.endsWith("\r\n\r\nabc"), "a POST carries its body, the app's header and the firmware's mark");
 check("redirect", r.redirect?.value?.status === 302 && r.redirect.value.location === "/ok", "a redirect is not followed");
 check("short", r.short?.value?.error !== undefined, "a body shorter than Content-Length is an error");
@@ -341,9 +366,11 @@ check("stream", r.stream?.value?.pieces >= 6 && r.stream.value.lastMs - r.stream
 check("refused", r.refused?.value?.error !== undefined, "a closed port is an error");
 // The odd URLs: against the bar's recording for this firmware if there is one, else against the firmware's source.
 const recordFile = join(recordingsRoot(), "fetch", `bar-${firmware.name}.json`);
-const recording = !bar && existsSync(recordFile) ? JSON.parse(readFileSync(recordFile, "utf8")) : null;
-const want = recording?.urls ?? FIRMWARE_URLS;
-const against = bar ? "the firmware's source, on the bar" : recording ? `the bar's recorded answer (${recording.source.bar})` : "the firmware's source (no recording of a bar for this firmware)";
+const lent = !bar && !existsSync(recordFile) ? LENT[firmware.name] : undefined;
+const lentFile = lent ? join(recordingsRoot(), "fetch", `bar-${lent.from}.json`) : null;
+const recording = !bar && existsSync(recordFile) ? JSON.parse(readFileSync(recordFile, "utf8")) : lentFile && existsSync(lentFile) ? JSON.parse(readFileSync(lentFile, "utf8")) : null;
+const want = recording?.urls ? (lent ? Object.fromEntries(Object.entries(recording.urls).map(([name, value]) => [name, lent.answer(value)])) : recording.urls) : FIRMWARE_URLS;
+const against = bar ? "the firmware's source, on the bar" : lent && recording ? `${lent.why}` : recording ? `the bar's recorded answer (${recording.source.bar})` : "the firmware's source (no recording of a bar for this firmware)";
 for (const name of Object.keys(URLS)) {
   const got = r[name] ? general(r[name].value) : undefined;
   // Recording a bar, its answers are what is recorded, not checked: the source's table is 1.3.1's (FIRMWARE_URLS).
@@ -372,6 +399,9 @@ const outcome = (name, one) => {
   }
   return value;
 };
+// A lent recording's too, with what its server received sent as the borrowing firmware sends it (lent.received). A
+// recording without cases (1.4.1's: recorded before EMU-351) compares none, and says so.
+if (lent && !recording?.cases) console.log(`  (the cases' outcomes, what the server received and their times: no recording of ${lent.from} has them, and none of ${firmware.name} yet, EMU-372)`);
 if (recording?.cases) {
   for (const name of CASES) {
     const want = recording.cases[name];
@@ -381,8 +411,9 @@ if (recording?.cases) {
     check(name, same, `the outcome as the BUSY Bar's recording${same ? "" : `; wanted ${JSON.stringify(want.value)}`}`);
     if (want.received !== undefined) {
       const received = seen[RECEIVED[name]] === undefined ? null : general(seen[RECEIVED[name]]);
-      const alike = received === want.received;
-      check(name, alike, `the server received what it received from the BUSY Bar${alike ? "" : `; BUSY Bar ${JSON.stringify(want.received)}, emulator ${JSON.stringify(received)}`}`);
+      const wanted = lent && typeof want.received === "string" ? lent.received(want.received) : want.received;
+      const alike = received === wanted;
+      check(name, alike, `the server received what it received from the BUSY Bar${lent ? ` (${lent.from}'s, ${lent.why})` : ""}${alike ? "" : `; BUSY Bar ${JSON.stringify(wanted)}, emulator ${JSON.stringify(received)}`}`);
     }
     if (["stall", "slow", "stream"].includes(name)) {
       const apart = Math.abs(timeOf(name, r[name]) - want.ms);

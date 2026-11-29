@@ -5,6 +5,7 @@ import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { insideFolder } from "../path-boundary.mjs";
+import { isMacClutter } from "../projects/app-package.mjs";
 import { readGit } from "./git-folder.mjs";
 import { entryAt, readPackage } from "./package-file.mjs";
 import { LICENSE_FILE, LIMITS } from "./rules.mjs";
@@ -183,7 +184,11 @@ function licenseFiles(folder, where, git, fromProject) {
     });
 }
 
-/** The bytes of the project's files that could be committed: everything but .git, node_modules, dist and submission. */
+/**
+ * The bytes of the project's files that could be committed: everything but .git, node_modules, dist and submission.
+ * macOS's own "._*" and .DS_Store (isMacClutter, EMU-369) count neither here nor in newestIn: the publishing flow keeps
+ * them out of the repository (../publish/files.mjs KEEP_OUT), and they change when nothing of the app did.
+ */
 function sourceSize(dir) {
   let bytes = 0;
   let files = 0;
@@ -196,6 +201,7 @@ function sourceSize(dir) {
     }
     for (const entry of entries) {
       if (files > MAX_SOURCE_FILES) return;
+      if (isMacClutter(entry.name)) continue;
       if (entry.isDirectory()) {
         if (!(folder === dir && SOURCE_SKIPPED.has(entry.name))) walk(path.join(folder, entry.name));
       } else if (entry.isFile()) {
@@ -225,6 +231,7 @@ function newestIn(folder) {
     }
     for (const entry of entries) {
       if (seen++ > 5000) return;
+      if (isMacClutter(entry.name)) continue;
       const file = path.join(at, entry.name);
       if (entry.isDirectory()) walk(file);
       else {

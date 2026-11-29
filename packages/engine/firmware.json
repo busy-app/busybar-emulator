@@ -1,7 +1,12 @@
 {
-  "default": "1.4.1",
+  "default": "1.5.1",
   "emscripten": "7.0.0",
   "versions": {
+    "1.5.1": {
+      "commit": "2847aa037360490a2e7806fcc5c03f2ac3544bb3",
+      "news": "HTTP/1.1 and chunked bodies in fetch, new app error screens",
+      "summary": "Release 1.5.1, API 27.16.0. Unlike 1.4.1: fetch sends HTTP/1.1 and gives an app a chunked body without its framing, a HEAD, 204 or 304 answer has no body, DELETE /api/display/draw answers 409 while the BUSY or CUSTOM timer runs, and the BUSY Bar's screens for an app that fails to start or has no settings say it in new words. The JS runtime is that of 1.4.1."
+    },
     "1.4.1": {
       "commit": "28c175b3b5c8cda231582d07b276690eaf94a136",
       "news": "Storage for apps, console.warn, fetch encodes URLs",

@@ -320,6 +320,7 @@ publishing use the same codes. A code with a section above links to it. The exit
 | `author_required` | `create` found no author but a name many computers share ("User", "admin"), which would give other people's apps the same id | Give `--author` with your GitHub login or your name, or sign in to GitHub first |
 | `bar_off` | The emulated BUSY Bar is powered down in the window, or its battery ran out there | Turn it on in the window, then try again |
 | `blocked_file`, `blocked_network` | An agent's sandbox is in the way | [Sandboxes](#blocked_network-or-blocked_file) |
+| `broken_package` | `build`: the archive busy-cli made cannot be read to its end. `install`: the package is not a whole app archive | Build again; if it repeats, build the project in a folder on the computer's own disk |
 | `build_failed`, `install_failed`, `run_failed` | A round of `dev` failed at that stage; the BUSY Bar keeps the last version that built | Read the output, fix it and save again |
 | `firmware_failed` | The emulator did not switch the firmware, for a reason it has no code for | `busy-emulator logs` says why; `busy-emulator firmware` shows what runs |
 | `firmware_start_failed` | The firmware did not start; the BUSY Bar stays on the one it ran | `busy-emulator logs` says why |
@@ -328,6 +329,7 @@ publishing use the same codes. A code with a section above links to it. The exit
 | `folder_not_empty` | `create` needs a new folder name, or an empty folder | Give a name that is not taken: `create` makes the folder |
 | `icon_exists` | The project has icons already, and they are kept | Add `--force` to replace them |
 | `interrupted` | npm or busy-cli was stopped before it ended | Run the command again |
+| `mac_files` | `build` packed macOS's own `._*` or `.DS_Store` files into the archive; it says which | On macOS the emulator's tar was not used, and building again gives the same: move the project to the computer's own disk and build it with `busy-emulator build`. On Windows or Linux, delete the files it names from the project, then build again |
 | `move_app` | macOS runs the app from the disk image or from Downloads | [Move it to Applications](#move-busy-bar-emulator-to-applications-macos) |
 | `network_failed`, `network_stalled`, `no_dependencies`, `tool_failed` | npm or busy-cli could not do its part | [The project's tools](#no_dependencies-install_running-network_failed-network_stalled-tool_failed) |
 | `no_node_tools` | This copy of the emulator lacks its own Node | Install the emulator again |

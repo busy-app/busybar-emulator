@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { askLatest, versionInAnswer } from "../../src/update-check.mjs";
 import { updateAssetFor, verifyManifest } from "../../src/update-manifest.mjs";
 import { downloadFile, fetchSmall, originsFor } from "../../src/updater.mjs";
-import { DEFAULT_CHAIN, parseSpec, planChain, unlendNodeModules } from "../update-chain/build.mjs";
+import { DEFAULT_CHAIN, makeSteps, parseSpec, planChain, prefixAt, unlendNodeModules } from "../update-chain/build.mjs";
 import { DOWNLOAD_PATH, LATEST_PATH, startReleaseStandIn } from "../update-chain/stand-in.mjs";
 
 function folder(t) {
@@ -86,6 +86,45 @@ test("the plan of the chain: the default is beta.5, beta.6 and HEAD above beta.6
   assert.deepEqual(parseSpec("826b3156=0.1.0-beta.7"), { commit: "826b3156", version: "0.1.0-beta.7" });
   assert.throws(() => parseSpec("826b3156=beta.7"), /Not a version/);
   assert.throws(() => parseSpec("a b"), /Not a commit/);
+});
+
+test("a commit of the public repository (its tree is the export: no emulator/) is read as one of this repository", () => {
+  // The internal layout under emulator/, the public one at the top; git cat-file -e fails on a path that is not there.
+  const trees = { ["a".repeat(40)]: "emulator/", ["b".repeat(40)]: "" };
+  const git = (args) => {
+    if (args[0] === "rev-parse") return `${args[2].replace("^{commit}", "")}\n`;
+    const [commit, file] = args.at(-1).split(":");
+    if (file.startsWith("emulator/") !== Boolean(trees[commit])) throw new Error(`fatal: path '${file}' does not exist in '${commit}'`);
+    if (args[0] === "cat-file") return "";
+    if (file.endsWith("package.json")) return JSON.stringify({ version: trees[commit] ? "0.1.0-beta.6" : "0.1.0-beta.7", devDependencies: { electron: "45.2.3" } });
+    return "export const FORMAT = 2;\n";
+  };
+  assert.equal(prefixAt(git, "a".repeat(40)), "emulator/");
+  assert.equal(prefixAt(git, "b".repeat(40)), "");
+  assert.deepEqual(planChain(["a".repeat(40), "b".repeat(40)], { git }).map((s) => [s.version, s.prefix, s.format]), [["0.1.0-beta.6", "emulator/", 2], ["0.1.0-beta.7", "", 2]]);
+});
+
+test("--steps: a step is built from a repository's commit, packed from an app built before, or a file taken as it is; versions rise", async (t) => {
+  const dir = folder(t);
+  const file = path.join(dir, "previous.zip");
+  writeFileSync(file, "a release's file");
+  const log = () => {};
+  const git = () => (args) => {
+    if (args[0] === "rev-parse") return `${"c".repeat(40)}\n`;
+    if (args[0] === "cat-file") throw new Error("not there");
+    return args.at(-1).endsWith("package.json") ? JSON.stringify({ version: "0.1.0-beta.5", devDependencies: {} }) : "export const FORMAT = 1;\n";
+  };
+  // Files only: taken as they are, nothing built.
+  const steps = await makeSteps([{ file, version: "0.1.0-beta.6", commit: "6".repeat(40), format: 2 }, { file, version: "0.1.0-beta.7", commit: "7".repeat(40), format: 2 }], { work: dir, log });
+  assert.deepEqual(steps.map((s) => [s.version, s.file, s.app, s.built]), [["0.1.0-beta.6", file, null, false], ["0.1.0-beta.7", file, null, false]]);
+  // Every check is made before anything is built: an older version after a newer one, a step without its format, a
+  // step of no kind, a file that is not there.
+  await assert.rejects(makeSteps([{ file, version: "0.1.0-beta.6", commit: "6".repeat(40), format: 2 }, { repo: "/releases.git", commit: "v0.1.0-beta.5" }], { work: dir, log, gitOf: git }), /0\.1\.0-beta\.5 \(cccccccc\) is not newer than 0\.1\.0-beta\.6/);
+  await assert.rejects(makeSteps([{ file, version: "0.1.0-beta.6", commit: "6".repeat(40) }], { work: dir, log }), /step 1: no format/);
+  await assert.rejects(makeSteps([{ version: "0.1.0-beta.6", commit: "6".repeat(40), format: 2 }], { work: dir, log }), /step 1: neither repo, app nor file/);
+  await assert.rejects(makeSteps([{ file, version: "beta.6", commit: "6".repeat(40), format: 2 }], { work: dir, log }), /not a version/);
+  await assert.rejects(makeSteps([{ file: path.join(dir, "nowhere.zip"), version: "0.1.0-beta.6", commit: "6".repeat(40), format: 2 }], { work: dir, log }), /nowhere\.zip is not there/);
+  await assert.rejects(makeSteps([], { work: dir, log }), /a list of steps/);
 });
 
 test("the worktree's lent node_modules is unlinked before the worktree goes, and what it points to stays", (t) => {

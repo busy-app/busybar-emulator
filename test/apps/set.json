@@ -1,5 +1,5 @@
 {
-  "$comment": "The apps installed for the system scenes of golden.mjs (the apps menu, an app's card, SETUP), by the firmware of the recordings they are compared with: `firmwares` lists, for each, the apps the bar had when its goldens were taken, in the order the menu lists them (a bar lists apps in the order they were installed, and the emulator in the order their folders were made; a bar that is recorded must list apps of the same names, its debug apps aside). golden/1.3.1/system-* were taken on 26.10 from a bar with Clock, Weather and CPU Monitor; golden/1.4.1/system-* from the stock bar with Clock, Weather and Host Load (its JS App Example is a debug app, which APPS does not list on a bar without the debug flag). Only what those screens show is here: each app's name, its two icons and its settings form (an app with one shows Setup on its card; SETUP lists the fields); the script is a stand-in that keeps running. own-emulator.mjs copies these folders into a test's data folder. Clock and Weather are Flipper FZCO's apps from github.com/busy-app; their icons may go into the public repository's tests (the owner's decision, EMU-006).",
+  "$comment": "The apps installed for the system scenes of golden.mjs (the apps menu, an app's card, SETUP), by the firmware of the recordings they are compared with: `firmwares` lists, for each, the apps the bar had when its goldens were taken, in the order the menu lists them (a bar lists apps in the order they were installed, and the emulator in the order their folders were made; a bar that is recorded must list apps of the same names, its debug apps aside). golden/1.3.1/system-* were taken on 26.10 from a bar with Clock, Weather and CPU Monitor; golden/1.4.1/system-* from the stock bar with Clock, Weather and Host Load (its JS App Example is a debug app, which APPS does not list on a bar without the debug flag). 1.5.1 has the set of 1.4.1: until EMU-372 records a bar on 1.5.1, its system scenes are compared with 1.4.1's goldens (golden/1.5.1/borrowed.json). Only what those screens show is here: each app's name, its two icons and its settings form (an app with one shows Setup on its card; SETUP lists the fields); the script is a stand-in that keeps running. own-emulator.mjs copies these folders into a test's data folder. Clock and Weather are Flipper FZCO's apps from github.com/busy-app; their icons may go into the public repository's tests (the owner's decision, EMU-006).",
   "apps": [
     {
       "id": "app.busy.clock",
@@ -23,6 +23,7 @@
   ],
   "firmwares": {
     "1.3.1": ["app.busy.clock", "app.busy.weather", "app.busy.cpu_monitor"],
-    "1.4.1": ["app.busy.clock", "app.busy.weather", "app.test.host_load"]
+    "1.4.1": ["app.busy.clock", "app.busy.weather", "app.test.host_load"],
+    "1.5.1": ["app.busy.clock", "app.busy.weather", "app.test.host_load"]
   }
 }

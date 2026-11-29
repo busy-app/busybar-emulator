@@ -145,14 +145,18 @@ test("firmware_get and firmware_use: the firmware the BUSY Bar runs, and a switc
 async function firmwareTools(client) {
   const got = await client.call("firmware_get", {});
   assert.equal(got.isError, false, JSON.stringify(got));
-  assert.deepEqual(got.structuredContent.firmware, { version: "1.4.1", api: "27.15.0", alias: "latest" });
-  assert.deepEqual(got.structuredContent.firmwares.map((one) => [one.version, one.alias]), [["1.4.1", "latest"], ["1.3.1", "previous"]]);
+  assert.deepEqual(got.structuredContent.firmware, { version: "1.5.1", api: "27.16.0", alias: "latest" });
+  assert.deepEqual(got.structuredContent.firmwares.map((one) => [one.version, one.alias]), [["1.5.1", "latest"], ["1.4.1", "previous"], ["1.3.1", null]]);
   const there = await client.call("firmware_use", { version: "previous" });
   assert.equal(there.isError, false, JSON.stringify(there));
-  assert.deepEqual([there.structuredContent.from.version, there.structuredContent.firmware.version, there.structuredContent.changed], ["1.4.1", "1.3.1", true]);
+  assert.deepEqual([there.structuredContent.from.version, there.structuredContent.firmware.version, there.structuredContent.changed], ["1.5.1", "1.4.1", true]);
+  // The oldest by its number.
+  const oldest = await client.call("firmware_use", { version: "1.3.1" });
+  assert.equal(oldest.isError, false, JSON.stringify(oldest));
+  assert.deepEqual([oldest.structuredContent.from.version, oldest.structuredContent.firmware.version], ["1.4.1", "1.3.1"]);
   const back = await client.call("firmware_use", { version: "latest" });
   assert.equal(back.isError, false, JSON.stringify(back));
-  assert.equal(back.structuredContent.firmware.version, "1.4.1");
+  assert.equal(back.structuredContent.firmware.version, "1.5.1");
   const wrong = await client.call("firmware_use", { version: "9.9.9" });
   assert.equal(wrong.isError, true);
   assert.equal(wrong.structuredContent.code, "firmware_unknown");

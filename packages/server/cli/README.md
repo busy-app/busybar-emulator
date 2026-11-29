@@ -130,6 +130,9 @@ was given: it trusts nothing), `trust_refused`, `trust_refused_recently`, `trust
 `trust_refused_path`, `trust_unavailable` (`trust`: the person chose "Don't Trust"; they did so less than 30 s ago and
 are not asked again yet; nobody answered in time; another question is open; the folder's path cannot be shown to a
 person as it is; the emulator has no dialog or no window to ask in),
+`broken_package` (`build`, `dev`: the archive busy-cli made cannot be read to its end; `file` names it), `mac_files`
+(`build`, `dev`: the archive holds macOS's own `._*` or `.DS_Store` files, `entries` names them in the archive and
+`sources` in the project; EMU-369),
 `settings_invalid` (`build`, `dev`, `run`, `settings`: the app's settings file is one the BUSY Bar refuses; `field` and
 `problem` say where and what), `api_mismatch` (`install`, `run`, `dev`: the app's api_version is newer than the API of
 the firmware the BUSY Bar runs; `firmware`, `needs_firmware` and the hint, which names a lower api_version first and

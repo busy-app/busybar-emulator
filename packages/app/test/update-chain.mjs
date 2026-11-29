@@ -17,12 +17,14 @@
 // 18885 (the stand-in). On Windows run it in the desktop session (tools/gate/desktop-task.mjs). Not part of any suite.
 //
 //   node test/update-chain/build.mjs <work folder>        (once per system: builds the versions, writes chain.json)
-//   node test/update-chain.mjs <work folder>               (the chain; writes update-chain-<system>-result.json there)
+//   node test/update-chain.mjs <work folder>               (the chain; writes update-chain-<system>-result.json there,
+//                                                           and the run's logs into logs-<system>)
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -40,7 +42,12 @@ const chain = JSON.parse(readFileSync(path.join(work, "chain.json"), "utf8"));
 const win = process.platform === "win32";
 assert.equal(chain.platform, process.platform, "chain.json was built on another system");
 assert.ok(chain.steps.length >= 2, "a chain is two versions at least");
-const T = path.join(path.resolve(work), `run-${Date.now()}`);
+// The run's own folder: in the temporary folder, not in <work>, because the test entry's socket lies in the data folder
+// inside it and a socket's path on macOS is 103 bytes at most (the release's work folder is deep: EMU-368). Removed at
+// the end, after a pass or not; its logs are kept in <work>/logs-<system> (finish).
+const T = mkdtempSync(path.join(os.tmpdir(), "busy-chain-"));
+// The same folder as processes name it: on macOS the temporary folder is reached through a link, and they name its real path.
+const T_REAL = realpathSync(T);
 const apps = path.join(T, "Applications");
 const home = path.join(T, "home");
 const data = path.join(T, "data");
@@ -172,23 +179,41 @@ async function updateInTheWindow(app, next, oldPid) {
   assert.equal(state.state, "ready", JSON.stringify(state));
   await until(async () => (await text(app, "#update-go")) === "Restart to update", "Restart to update");
   await app.click("#update-go");
-  await until(() => {
-    try {
-      return cli("status").data.pid !== oldPid;
-    } catch {
-      return true;
-    }
-  }, "the old version quit", 120_000, 500);
+  // Watched by its process, not by asking the command line: on Windows a busy-emulator command runs from the install
+  // folder, and the update refuses to start while any other process does ("not now, 1 other process runs from ...":
+  // the chain's own status command, on the Windows rehearsal of 20.11).
+  await until(() => !alive(oldPid), "the old version quit", 120_000, 500);
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
 }
 
 let app;
 let exitCode = 0;
+let finishing = false;
+// Before helpers.mjs's own handler, which ends what the harness started and exits at once: what the update helper
+// started is not among those, so the run's leftovers go here, synchronously.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.prependListener(signal, () => {
+    console.error(`${signal}: stopping the chain`);
+    wrapUp(130);
+  });
+}
 const steps = [];
 try {
   // ------------------------------------------------------------------ the first version, installed and used
   const first = chain.steps[0];
   if (win) execFileSync(first.file, ["/S", "/NoShortcut", `/LOG=${path.join(T, "setup-1.log")}`, `/D=${APP}`], { stdio: "ignore", timeout: 300_000 });
-  else execFileSync("/usr/bin/ditto", [first.app, APP]);
+  // The app as built, or, when only its file is there (a cached release, tools/release/update-chain.mjs), out of
+  // its zip as a person takes it out.
+  else if (first.app && existsSync(first.app)) execFileSync("/usr/bin/ditto", [first.app, APP]);
+  else execFileSync("/usr/bin/ditto", ["-x", "-k", first.file, apps]);
   app = await launch({ executable: EXE, server: "bundled", port: PORT, dataDir: data, env });
   await ready(app);
   assert.equal(cli("version").data.version, first.version);
@@ -282,6 +307,17 @@ try {
   if (app) console.error("log tail:", app.log().slice(-4000));
   exitCode = 1;
 } finally {
+  await finish(exitCode);
+}
+
+/**
+ * The end of a run, after a pass, a failure or a stop (SIGTERM, SIGINT: the release stops it so): the copy running
+ * from the install folder asked to quit, and whatever of the run still runs (a copy the update helper started, its
+ * server, the helper itself: their command lines name the run's folder) ended by PID; the logs (the app's, the
+ * helper's, the setups') copied to <work>/logs-<system>; the run's folder removed; the result written.
+ */
+async function finish(code) {
+  if (finishing) return;
   try {
     cli("quit");
   } catch {
@@ -289,6 +325,75 @@ try {
   }
   await app?.close().catch((e) => console.error("close:", e.message));
   await standIn.close();
-  writeFileSync(path.join(work, `update-chain-${win ? "win" : "mac"}-result.json`), `${JSON.stringify({ T, versions: chain.steps.map((s) => s.version), steps, results, asked: standIn.asked, ok: exitCode === 0 }, null, 2)}\n`);
-  process.exit(exitCode);
+  wrapUp(code);
+  process.exit(code);
+}
+
+/** The synchronous part of the end: also on a signal, when nothing asynchronous runs any more. */
+function wrapUp(code) {
+  if (finishing) return;
+  finishing = true;
+  const ended = endLeftOvers();
+  if (ended.length) console.error(`ended by PID, still running from the run's folder: ${ended.join(", ")}`);
+  const logs = path.join(path.resolve(work), `logs-${win ? "win" : "mac"}`);
+  try {
+    keepLogs(logs);
+  } catch (e) {
+    console.error(`the logs are not copied: ${e.message}`);
+  }
+  try {
+    rmSync(T, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (e) {
+    console.error(`the run's folder ${T} is not removed: ${e.message}`);
+  }
+  writeFileSync(path.join(work, `update-chain-${win ? "win" : "mac"}-result.json`), `${JSON.stringify({ T, logs, versions: chain.steps.map((s) => s.version), steps, seconds: Math.round((Date.now() - t0) / 1000), results, asked: standIn.asked, ok: code === 0 }, null, 2)}\n`);
+}
+
+/** The processes whose command line names the run's folder, but this one: ended by PID, with their trees. */
+function endLeftOvers() {
+  const ours = [];
+  try {
+    if (win) {
+      const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+      const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${T.replace(/'/g, "''")}') } | ForEach-Object { $_.ProcessId }`;
+      for (const line of execFileSync(ps, ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" }).split(/\r?\n/)) if (/^\d+$/.test(line.trim())) ours.push(Number(line.trim()));
+    } else {
+      for (const line of execFileSync("/bin/ps", ["-Ao", "pid=,command="], { encoding: "utf8" }).split("\n")) {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+        if (m && (m[2].includes(T) || m[2].includes(T_REAL))) ours.push(Number(m[1]));
+      }
+    }
+  } catch (e) {
+    console.error(`the run's processes could not be listed: ${e.message}`);
+  }
+  const ended = [];
+  for (const pid of ours.filter((p) => p !== process.pid)) {
+    try {
+      if (win) execFileSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+      else process.kill(pid, "SIGKILL");
+      ended.push(pid);
+    } catch {
+      // already gone
+    }
+  }
+  return ended;
+}
+
+/** The logs of the run, into `to`: the app's (data/logs), the update helper's and the setups' (*.log anywhere in T). */
+function keepLogs(to) {
+  rmSync(to, { recursive: true, force: true });
+  const walk = (dir, rel = "") => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const at = path.join(dir, entry.name);
+      const name = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (!/^(Applications|projects|node_modules)$/.test(entry.name)) walk(at, name);
+      } else if (entry.isFile() && entry.name.endsWith(".log")) {
+        const target = path.join(to, ...name.split("/"));
+        mkdirSync(path.dirname(target), { recursive: true });
+        cpSync(at, target);
+      }
+    }
+  };
+  if (existsSync(T)) walk(T);
 }

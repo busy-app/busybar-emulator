@@ -11,6 +11,10 @@
 // A walk is a list of keys of POST /api/input. "*" takes the back display's picture and it must be the emulator's;
 // "~" takes one that shows the bar's own state (its network, its serial number), which is only reported.
 //
+// A firmware with no recording of its own for a walk may borrow another's (test/settings/<firmware>/borrowed.json,
+// own-emulator.mjs recordingOf): its line says so; a walk that firmware changed is skipped, with the task that
+// records it.
+//
 // The walks change nothing on a bar: they open lists and screens that only show things, never an item that acts
 // (Bluetooth, which starts pairing when opened, and Sound, where the wheel is the volume, are left out). Recording
 // is guarded all the same: the emulator walks first, and before every OK the bar's picture must be the emulator's;
@@ -21,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
 import { commandLine } from "../packages/server/arguments.mjs";
-import { emulatorFor, firmwareAt, outputDir, recordingsDir, totals } from "./own-emulator.mjs";
+import { emulatorFor, firmwareAt, outputDir, recordingOf, recordingsDir, totals } from "./own-emulator.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 // Recordings the public repository does not carry (some show private data of the bar they were recorded on, and the
@@ -171,8 +175,17 @@ let skipped = 0;
 const reasons = {};
 for (const [name, keys] of Object.entries(WALKS)) {
   if (only && name !== only) continue;
-  const file = join(savedDir, `${name}.json`);
-  const key = `test/settings/${firmware}/${name}.json`;
+  // This firmware's recording, or another's that test/settings/<firmware>/borrowed.json lends it.
+  const lent = record ? { dir: savedDir, from: firmware, lent: null, awaiting: null } : recordingOf("settings", firmware, name, existsSync(join(savedDir, `${name}.json`)));
+  if (lent.awaiting) {
+    skipped++;
+    reasons[lent.awaiting] = (reasons[lent.awaiting] ?? 0) + 1;
+    console.log(`  skip ${name}: ${lent.awaiting}`);
+    continue;
+  }
+  if (lent.lent) console.log(`  (${name}: not a recording of a bar on ${firmware}; ${lent.from}'s, as test/settings/${firmware}/borrowed.json says why)`);
+  const file = join(lent.dir, `${name}.json`);
+  const key = `test/settings/${lent.from}/${name}.json`;
   const why = Object.hasOwn(unpublished, key) ? unpublished[key] : null;
   if (!record && why && !existsSync(file)) {
     // Said and counted as skipped, never as a walk that agrees.

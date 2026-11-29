@@ -18,6 +18,7 @@
     "test/settings/1.4.1/smart-home.json": "recordings of a bar's settings screens are kept out of the public repository as a whole, so that a walk recorded again on a bar with private data cannot be published by mistake",
     "test/settings/1.4.1/system.json": "recordings of a bar's settings screens are kept out of the public repository as a whole, so that a walk recorded again on a bar with private data cannot be published by mistake",
     "test/settings/1.4.1/time.json": "recordings of a bar's settings screens are kept out of the public repository as a whole, so that a walk recorded again on a bar with private data cannot be published by mistake",
-    "test/settings/1.4.1/wifi.json": "its frames of the Wi-Fi screens show the name of the network the bar it was recorded on was in"
+    "test/settings/1.4.1/wifi.json": "its frames of the Wi-Fi screens show the name of the network the bar it was recorded on was in",
+    "test/settings/1.5.1/borrowed.json": "it lends 1.5.1 the recordings of 1.4.1's settings screens, which the public repository leaves out: without them it has nothing to lend, and the settings suite stays the monorepo's"
   }
 }

@@ -178,7 +178,7 @@ describe("a switch on a running server", () => {
     assert.deepEqual([emulator.firmware.name, emulator.apiVersion], ["1.3.1", "27.92.2"]);
     const lock = JSON.parse(readFileSync(join(dir, "run", "server.lock"), "utf8"));
     assert.deepEqual([lock.firmware, lock.apiVersion, lock.pid], ["1.3.1", "27.92.2", process.pid]);
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "1.3.1" });
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "1.3.1", pinned: true });
     // The log says it, with the line the window's console shows.
     assert.ok(lines.includes("The BUSY Bar switches to firmware 1.3.1 (asked by a program with the server's key)"), lines.join("\n"));
     assert.ok(lines.includes("The BUSY Bar runs firmware 1.3.1 now"));
@@ -314,7 +314,8 @@ describe("a switch on a running server", () => {
       assert.equal(failed.body.hint, "The BUSY Bar runs firmware 1.4.1 as before.");
       assert.equal((await json(emulator, "/_emu/state")).boots, boots, "no restart");
       assert.deepEqual(await json(emulator, "/api/version"), { api_semver: "27.91.1" });
-      assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "1.4.1" });
+      // Back on the latest before: nothing kept, the next start runs the latest of whichever emulator starts.
+      assert.equal(existsSync(join(dir, "bar", "chosen-firmware.json")), false);
       assert.deepEqual(events.at(-1), { state: "failed", firmware: (await firmwareOp(emulator)).body.firmware, to: { version: "1.1.0" }, code: "firmware_start_failed", error: failed.body.error, hint: failed.body.hint, pending: null });
     } finally {
       renameSync(join(root, "200.html.away"), web);
@@ -373,7 +374,7 @@ test("the firmware chosen last is the next start's; one this emulator does not h
   const named = await start({ dataDir: dir, firmware: "1.3.1" });
   assert.equal(named.emulator.firmware.name, "1.3.1");
   await named.emulator.stop();
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "dev" });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "dev", pinned: true });
 
   // A newer emulator that no longer has it: the latest, and the person hears it once.
   writeFileSync(join(dir, "bar", "chosen-firmware.json"), JSON.stringify({ version: "0.9.0" }));
@@ -389,7 +390,8 @@ test("the firmware chosen last is the next start's; one this emulator does not h
   await until("the notice in the console", () => stream.events.some((e) => e.event === "log" && e.data.text === notice));
   assert.deepEqual(stream.events.filter((e) => e.event === "log" && e.data.text === notice).map((e) => e.data.kind), ["warn"]);
   stream.close();
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "1.4.1" });
+  // The latest in its place: no record, so the next start says nothing.
+  assert.equal(existsSync(join(dir, "bar", "chosen-firmware.json")), false);
   await dropped.emulator.stop();
 
   const quiet = await start({ dataDir: dir });
@@ -497,7 +499,8 @@ describe("a firmware chosen for the next restart", () => {
       assert.equal((await json(emulator, "/api/version")).api_semver, COPIES[target].api);
       assert.equal((await firmwareOp(emulator)).body.pending, null);
       assert.deepEqual(events.map((e) => e.state), ["switching", "ready"]);
-      assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: target });
+      if (target === "1.4.1") assert.equal(existsSync(join(dir, "bar", "chosen-firmware.json")), false, "the latest is no record");
+      else assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: target, pinned: true });
       // A restart with nothing chosen is a restart: the firmware stays.
       assert.equal((await bar("POST", "/_emu/power?action=restart&wait=1")).status, 200);
       assert.equal((await state()).firmware.name, target);
@@ -583,6 +586,53 @@ describe("a firmware chosen for the next restart", () => {
   });
 });
 
+test("switched back to the latest, a BUSY Bar runs the latest of the emulator that starts next, not the number it had (EMU-371)", async () => {
+  const dir = dataFolder();
+  const first = await start({ dataDir: dir });
+  assert.equal((await firmwareOp(first.emulator, "1.3.1")).status, 200);
+  assert.equal((await firmwareOp(first.emulator, "latest")).status, 200);
+  await first.emulator.stop();
+  assert.equal(existsSync(join(dir, "bar", "chosen-firmware.json")), false, "the latest is no record");
+  // An update whose latest is another firmware: the BUSY Bar starts on it.
+  const file = join(root, "packages/engine/firmware.json");
+  const kept = readFileSync(file, "utf8");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(kept), default: "1.3.1" }));
+  try {
+    const next = await start({ dataDir: dir });
+    assert.deepEqual([next.emulator.firmware.name, (await firmwareOp(next.emulator)).body.notice], ["1.3.1", null]);
+    await next.emulator.stop();
+  } finally {
+    writeFileSync(file, kept);
+  }
+});
+
+test("asking for the firmware that runs keeps it as the choice: a pinned latest becomes the latest, a run's --firmware is kept (EMU-373)", async () => {
+  const dir = dataFolder();
+  const chosen = join(dir, "bar", "chosen-firmware.json");
+  // A folder of a later release, where the latest of this emulator was pinned by its number.
+  mkdirSync(join(dir, "bar"), { recursive: true });
+  writeFileSync(chosen, JSON.stringify({ version: "1.4.1", pinned: true }));
+  const first = await start({ dataDir: dir });
+  assert.equal(first.emulator.firmware.name, "1.4.1");
+  const latest = await firmwareOp(first.emulator, "latest");
+  assert.deepEqual([latest.status, latest.body.changed], [200, false]);
+  assert.equal(existsSync(chosen), false, "the latest is no record");
+  await first.emulator.stop();
+  // A run on --firmware is not kept, until that firmware is asked for.
+  const second = await start({ dataDir: dir, firmware: "1.3.1" });
+  assert.equal(existsSync(chosen), false, "--firmware alone is not kept");
+  const same = await firmwareOp(second.emulator, "1.3.1");
+  assert.deepEqual([same.status, same.body.changed], [200, false]);
+  assert.deepEqual(JSON.parse(readFileSync(chosen, "utf8")), { version: "1.3.1", pinned: true });
+  await second.emulator.stop();
+  // For the next restart the same: the running one, the latest here, removes the pin.
+  const third = await start({ dataDir: dir, firmware: "1.4.1" });
+  const later = await firmwareOp(third.emulator, undefined, { raw: JSON.stringify({ version: "latest", when: "restart" }) });
+  assert.deepEqual([later.status, later.body.pending], [200, null]);
+  assert.equal(existsSync(chosen), false, "the latest is no record");
+  await third.emulator.stop();
+});
+
 test("a chosen firmware that loads but does not start: the latest starts instead, said once, and kept", async () => {
   const dir = dataFolder();
   const first = await start({ dataDir: dir });
@@ -597,7 +647,7 @@ test("a chosen firmware that loads but does not start: the latest starts instead
     const notice = (await firmwareOp(again.emulator)).body.notice;
     assert.match(notice, /^The BUSY Bar runs firmware 1\.4\.1, the latest: firmware 1\.2\.0 did not start: .+\. It ran 1\.2\.0 before\.$/);
     assert.equal(again.lines.filter((line) => line === notice).length, 1, "said once");
-    assert.deepEqual(JSON.parse(readFileSync(join(dir, "bar", "chosen-firmware.json"), "utf8")), { version: "1.4.1" });
+    assert.equal(existsSync(join(dir, "bar", "chosen-firmware.json")), false, "the latest is no record");
     assert.equal(JSON.parse(readFileSync(join(dir, "run", "server.lock"), "utf8")).firmware, "1.4.1");
     await again.emulator.stop();
   } finally {

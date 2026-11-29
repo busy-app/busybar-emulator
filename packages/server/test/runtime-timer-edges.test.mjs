@@ -1,5 +1,5 @@
 // Two edges of an app's timers at bar speed (EMU-357), both from the firmware's event loop (event_loop_timer.c,
-// event_loop.c, js_interval.c; the same in 1.3.1 and 1.4.1).
+// event_loop.c, js_interval.c; the same in 1.3.1, 1.4.1 and 1.5.1).
 //
 // A cleared timer never runs: clearTimeout frees the timer with a request to the loop, and an expired timer with a free
 // request waiting is skipped (furi_event_loop_process_expired_timers) until the loop frees it. On the bar its memory is

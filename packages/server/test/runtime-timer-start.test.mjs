@@ -24,7 +24,7 @@ const server = join(dirname(fileURLToPath(import.meta.url)), "..");
 const firmwares = Object.keys(JSON.parse(readFileSync(join(server, "../engine/firmware.json"), "utf8")).versions);
 
 // The ms after the anchor each run comes at, by firmware, written from its source: event_loop_timer.c, event_loop.c
-// and js_interval.c are the same in 1.3.1 and 1.4.1. A firmware not in this table fails the test until its line is
+// and js_interval.c are the same in 1.3.1, 1.4.1 and 1.5.1. A firmware not in this table fails the test until its line is
 // written from its own source. Before EMU-356 the emulator counted from the call: the timer was due during the slice
 // and ran as soon as the app was free (1 or 2 ms, the interval's runs then at 201 or 202), and the keys' timer ran
 // between the two keys, before the anchor was set ("fired NaN").
@@ -44,7 +44,8 @@ const SAME = {
   // Started and stopped in one slice: the request is replaced before the loop takes it, nothing runs, nothing is said.
   cleared: ["done"],
 };
-const EXPECTED = { "1.3.1": SAME, "1.4.1": SAME };
+// 1.5.1: the same runtime as 1.4.1, byte for byte (js_runner did not change).
+const EXPECTED = { "1.3.1": SAME, "1.4.1": SAME, "1.5.1": SAME };
 
 // Busy for the bar's time of ms: Date.now() advances by the work done (bar-speed.mjs).
 const BUSY = "const busy = (ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms); };";

@@ -14,14 +14,18 @@ import { launch } from "./harness.mjs";
 
 const skip = !HAS_REAL_SERVER && "the server is not beside this package";
 
-/** A stand-in for the project's busy-cli: build writes the package's file, the rest does nothing; all end with 0. */
+/**
+ * A stand-in for the project's busy-cli: build writes the package's file (a tar with nothing in it, which build reads
+ * whole: EMU-369), the rest does nothing; all end with 0.
+ */
 const BUSY_CLI = `
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 const words = process.argv.slice(2);
 if (words[0] === "build") {
   const id = JSON.parse(readFileSync("src/appmeta/manifest.json", "utf8")).id;
   mkdirSync("dist", { recursive: true });
-  writeFileSync("dist/" + id + ".tgz", "");
+  writeFileSync("dist/" + id + ".tgz", gzipSync(Buffer.alloc(1024)));
 }
 console.log("busy-cli stand-in: " + words.join(" "));
 `;

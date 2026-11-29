@@ -116,7 +116,7 @@ project where `create` made it. When you are done, `<cli> stop` stops the app; l
 user.
 
 The emulated BUSY Bar starts on the firmware it last ran, the latest unless someone switched it; `<cli> status --json` names it.
-An app for other people should run on the previous firmware too: `<cli> firmware use previous`, `<cli> dev --once`, a few seconds later `<cli> logs --since-run`, then `<cli> firmware use latest`.
+An app for other people should run on the oldest firmware too: `<cli> firmware use 1.3.1`, `<cli> dev --once`, a few seconds later `<cli> logs --since-run`, then `<cli> firmware use latest`.
 Tell the user that you switched the firmware.
 
 Trusting a folder, signing in to GitHub, the license, how AI was used, the push, the pull request and the catalog's

@@ -88,17 +88,18 @@ export const WINDOWS_CALLS = Object.freeze({
 });
 
 /**
- * The pair of firmwares the section's list of differences was written for (epic E12, EMU-323): what the latest has and
- * the previous lacks. A test holds it to firmware.json, so a new firmware makes someone write the list again.
+ * The firmwares the section's list of differences was written for (epic E12, EMU-323, EMU-371): what the previous
+ * brought that the oldest lacks, and what the latest does otherwise. A test holds it to firmware.json, so a new
+ * firmware makes someone write the list again.
  */
-export const FIRMWARE_LIST_WRITTEN_FOR = Object.freeze({ latest: "1.4.1", previous: "1.3.1" });
+export const FIRMWARE_LIST_WRITTEN_FOR = Object.freeze({ latest: "1.5.1", previous: "1.4.1", oldest: "1.3.1" });
 
 /**
- * The latest and the previous firmware of this copy of the emulator, each { version, api }, from the engine's
- * firmware.json and its builds' build-info.json, as firmwareChoices() and loadFirmware() in ../firmware.mjs name them
- * (a test holds the two to each other). Read here, not imported: a copy of the command line without the engine still
- * runs `create`. Null when there is no previous firmware or the engine cannot be read; the section then leaves its
- * firmware part out.
+ * The latest, the previous and the oldest released firmware of this copy of the emulator, each { version, api }, from
+ * the engine's firmware.json and its builds' build-info.json, as firmwareChoices() and loadFirmware() in
+ * ../firmware.mjs name them (a test holds them to each other); with two firmwares the oldest is the previous. Read
+ * here, not imported: a copy of the command line without the engine still runs `create`. Null when there is no
+ * previous firmware or the engine cannot be read; the section then leaves its firmware part out.
  */
 export function sectionFirmwares(engine = ENGINE) {
   try {
@@ -111,49 +112,74 @@ export function sectionFirmwares(engine = ENGINE) {
     };
     const latest = config.default;
     if (!released(latest) || !config.versions?.[latest]) return null;
-    const previous = Object.keys(config.versions).filter((name) => released(name) && newer(name, latest) < 0).sort(newer).at(-1);
+    const older = Object.keys(config.versions).filter((name) => released(name) && newer(name, latest) < 0).sort(newer);
+    const previous = older.at(-1);
     if (!previous) return null;
     const one = (version) => {
       const api = JSON.parse(readFileSync(path.join(engine, "build", version, "build-info.json"), "utf8")).api;
       if (typeof api !== "string" || !api) throw new Error(`no API for firmware ${version}`);
       return { version, api };
     };
-    return { latest: one(latest), previous: one(previous) };
+    // The oldest this copy has a build of: one it cannot run is no firmware to check an app on.
+    const built = (version) => {
+      try {
+        return one(version);
+      } catch {
+        return null;
+      }
+    };
+    return { latest: one(latest), previous: one(previous), oldest: older.map(built).find(Boolean) };
   } catch {
     return null;
   }
 }
 
-/** The section's part on the two firmwares: what needs the latest's API, and what differs in behavior. Empty without both. */
+/**
+ * The section's part on the firmwares: what needs which API, and what differs in behavior. Empty without them. With
+ * two firmwares (no oldest of its own) the oldest is the previous.
+ */
 function firmwareLines(firmwares) {
   if (!firmwares) return [];
   const { latest, previous } = firmwares;
+  const oldest = firmwares.oldest ?? previous;
+  const three = oldest.version !== previous.version;
+  // The firmware after the oldest: what it brought is listed below.
+  const next = three ? previous : latest;
+  const all = three ? [latest, previous, oldest] : [latest, previous];
+  const named = all.map((one) => `${one.version} (API ${one.api})`);
   return [
     "### Firmware",
     "",
-    `BUSY Bars run firmware ${latest.version} (API ${latest.api}) or ${previous.version} (API ${previous.api}). The emulator runs ${latest.version} unless someone switched it; \`busy-emulator firmware\` says which.`,
+    `BUSY Bars run firmware ${named.slice(0, -1).join(", ")} or ${named.at(-1)}. The emulator runs ${latest.version} unless someone switched it; \`busy-emulator firmware\` says which.`,
     "",
-    `Keep \`api_version\` in \`src/appmeta/manifest.json\` at ${previous.api}, so the app installs on ${previous.version}. Raise it to ${latest.api} only if the app uses one of these:`,
+    `Keep \`api_version\` in \`src/appmeta/manifest.json\` at ${oldest.api}, so the app installs on ${oldest.version}. Raise it to ${next.api} only if the app uses one of these${three ? ` (nothing needs ${latest.api})` : ""}:`,
     "",
     "- `/api/storage`, with paths under `/ext/data`, the app's own folder.",
     "- `console.warn`.",
     "",
-    `Other differences are in behavior, and \`api_version\` does not guard against them. On ${previous.version}:`,
+    `Other differences are in behavior, and \`api_version\` does not guard against them. On ${oldest.version}:`,
     "",
     "- `fetch` refuses a URL with a space or a non-ASCII letter (`\"Invalid URL\"`). Encode such parts with `encodeURIComponent`.",
-    `- \`fetch\` sends \`#...\` to the server and silently drops \`user:pw@\`. ${latest.version} does not send \`#...\` and refuses \`user:pw@\`.`,
-    `- A network or body error rejects with a string; ${latest.version} rejects with a \`TypeError\`. \`String(e?.message ?? e)\` reads both.`,
+    `- \`fetch\` sends \`#...\` to the server and silently drops \`user:pw@\`; from ${next.version} on, \`#...\` is not sent and \`user:pw@\` is refused.`,
+    `- A network or body error rejects with a string, from ${next.version} on with a \`TypeError\`. \`String(e?.message ?? e)\` reads both.`,
     "- A response header with an empty value restarts the BUSY Bar (https://github.com/busy-app/busybar-emulator/issues/1).",
     "- A short Back clears the app's screen.",
     "",
-    `Check the app on ${previous.version} too: \`busy-emulator firmware use previous\`, \`busy-emulator dev --once\`, a few seconds later \`busy-emulator logs --since-run\`, then \`busy-emulator firmware use latest\`. Tell the person that you switched.`,
+    ...(three
+      ? [
+          `On ${latest.version} \`device.DisplayClear\` is refused (409) while the BUSY or CUSTOM timer runs: catch it.`,
+          "",
+        ]
+      : []),
+    `Check the app on ${oldest.version} too: \`busy-emulator firmware use ${three ? oldest.version : "previous"}\`, \`busy-emulator dev --once\`, a few seconds later \`busy-emulator logs --since-run\`, then \`busy-emulator firmware use latest\`. Tell the person that you switched.`,
     "",
   ];
 }
 
 /**
  * The emulator's section of a project's AGENTS.md. `typecheck`: the project has a typecheck script. `firmwares`: the
- * latest and the previous firmware, { version, api } each (sectionFirmwares, read from this emulator's engine).
+ * latest, the previous and the oldest firmware, { version, api } each (sectionFirmwares, read from this emulator's
+ * engine).
  */
 export function agentsSection({ typecheck = true, firmwares = sectionFirmwares() } = {}) {
   return [

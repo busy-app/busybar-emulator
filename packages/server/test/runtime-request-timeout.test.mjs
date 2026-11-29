@@ -38,6 +38,8 @@ const late = (body) => ["head", "Uncaught: TypeError: Expected a function", "JsI
 const EXPECTED = {
   "1.3.1": { late, inTime: (body) => ["head", `drawn ${body}`] },
   "1.4.1": { late, inTime: (body) => ["head", `drawn ${body}`] },
+  // The runtime of 1.4.1, byte for byte: js_runner did not change.
+  "1.5.1": { late, inTime: (body) => ["head", `drawn ${body}`] },
 };
 
 const execute = `

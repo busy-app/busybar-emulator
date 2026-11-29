@@ -334,7 +334,11 @@ test("each firmware has a summary for the person using the emulator, without the
     assert.match(version.summary, /^[A-Z]/, `${name}: the summary starts with a capital letter`);
     for (const pattern of INTERNAL) assert.doesNotMatch(version.summary, pattern, `${name}: "${version.summary}"`);
   }
-  // What an app author needs to know about the two firmwares.
+  // What an app author needs to know about the three firmwares.
+  assert.match(firmwareJson.versions["1.5.1"].summary, /HTTP\/1\.1/);
+  assert.match(firmwareJson.versions["1.5.1"].summary, /chunked/);
+  assert.match(firmwareJson.versions["1.5.1"].summary, /DELETE \/api\/display\/draw answers 409 while the BUSY or CUSTOM timer runs/);
+  assert.match(firmwareJson.versions["1.5.1"].summary, /JS runtime is that of 1\.4\.1/);
   assert.match(firmwareJson.versions["1.3.1"].summary, /console\.warn/);
   assert.match(firmwareJson.versions["1.3.1"].summary, /Back/);
   assert.match(firmwareJson.versions["1.4.1"].summary, /console\.warn exists/);

@@ -1,6 +1,6 @@
 // The status lights' timeline (legacy-window/status-lights.mjs) against the firmware's code: what the LEDs show at
 // a moment of each preset, worked out by hand from applications/services/status_lights (status_lights_backend.c and
-// presets/*.c, the same in 1.3.1 and 1.4.1) and lib/toolbox/color.c. By the firmware's code; not measured on a BUSY Bar.
+// presets/*.c, the same in 1.3.1, 1.4.1 and 1.5.1) and lib/toolbox/color.c. By the firmware's code; not measured on a BUSY Bar.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -46,7 +46,7 @@ import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 
 import { commandLine } from "../packages/server/arguments.mjs";
-import { emulatorFor, firmwareAt, outputDir, recordingsDir, totals } from "./own-emulator.mjs";
+import { emulatorFor, firmwareAt, outputDir, recordingOf, recordingsDir, totals } from "./own-emulator.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -345,9 +345,8 @@ const firmware = target.firmware ?? (await firmwareAt(addr));
 const savedDir = recordingsDir("timed", firmware);
 if (record) mkdirSync(savedDir, { recursive: true });
 // Scenes this firmware compares with another one's recording, each with why and what was compared to allow it
-// (test/timed/<firmware>/borrowed.json). Recording replaces it: --record writes this firmware's own.
-const borrowedFile = join(savedDir, "borrowed.json");
-const borrowed = !record && existsSync(borrowedFile) ? JSON.parse(readFileSync(borrowedFile, "utf8")) : {};
+// (test/timed/<firmware>/borrowed.json, own-emulator.mjs recordingOf). Recording replaces it: --record writes this
+// firmware's own.
 // An emulator that has just started shows the apps menu's title card for its first 1.5 s, and a draw in that time
 // starts blended with it. Its clock is moved past that first, whatever the computer's load made of the start.
 if (!record) {
@@ -358,11 +357,20 @@ if (!record) {
 }
 let failed = 0;
 let passed = 0;
+let skipped = 0;
+const reasons = {};
 for (const [name, scene] of Object.entries(SCENES)) {
   if (only && !only.includes(name)) continue;
-  const lent = Object.hasOwn(borrowed, name) && !existsSync(join(savedDir, `${name}.json`)) ? borrowed[name] : null;
-  const file = lent ? join(recordingsDir("timed", lent.from), `${name}.json`) : join(savedDir, `${name}.json`);
-  if (lent) console.log(`  (${name}: not a recording of a bar on ${firmware}; ${lent.from}'s, as test/timed/${firmware}/borrowed.json says why)`);
+  const own = existsSync(join(savedDir, `${name}.json`));
+  const lent = record ? { dir: savedDir, lent: null, awaiting: null } : recordingOf("timed", firmware, name, own);
+  if (lent.awaiting) {
+    skipped++;
+    reasons[lent.awaiting] = (reasons[lent.awaiting] ?? 0) + 1;
+    console.log(`  skip ${name}: ${lent.awaiting}`);
+    continue;
+  }
+  const file = join(lent.dir, `${name}.json`);
+  if (lent.lent) console.log(`  (${name}: not a recording of a bar on ${firmware}; ${lent.from}'s, as test/timed/${firmware}/borrowed.json says why)`);
   if (record) {
     const seen = await watchBar(scene);
     // The frames themselves are kept: the emulator must show each of them.
@@ -464,7 +472,7 @@ for (const [name, scene] of Object.entries(SCENES)) {
 agent.destroy();
 await target.stop();
 if (!record) {
-  console.log(failed ? `${failed} scenes differ from the bar` : "all scenes agree with the bar");
-  totals({ pass: passed, fail: failed });
+  console.log(`${failed ? `${failed} scenes differ from the bar` : "all scenes agree with the bar"}${skipped ? `; ${skipped} skipped, awaiting a recording of a BUSY Bar on ${firmware}` : ""}`);
+  totals({ pass: passed, fail: failed, skip: skipped, reasons });
 }
 process.exit(record ? (failed ? 1 : 0) : process.exitCode);

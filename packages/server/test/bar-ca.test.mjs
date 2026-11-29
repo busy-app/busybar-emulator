@@ -36,8 +36,8 @@ test("the bar's list is the firmware's: Mozilla's roots of 20 Oct 2026, 118 cert
   const pems = text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
   assert.equal(pems.length, 118);
   for (const pem of pems) assert.ok(new X509Certificate(pem).ca, "every one is a certificate authority");
-  // Byte for byte the firmware's assets/shared/ca/cacert.pem at the commits of firmware.json (1.3.1 and 1.4.1 have the
-  // same file, git blob c5818b24; checked against the firmware checkout 16.11). Whether Node's own roots differ is not this list's
+  // Byte for byte the firmware's assets/shared/ca/cacert.pem at the commits of firmware.json (1.3.1, 1.4.1 and 1.5.1 have
+  // the same file, git blob c5818b24; checked against the firmware checkout 16.11 and 28.11). Whether Node's own roots differ is not this list's
   // business: a Node release may come to trust the same set (24.22.2 does).
   assert.equal(createHash("sha256").update(text).digest("hex"), FIRMWARE_CACERT_SHA256);
 });

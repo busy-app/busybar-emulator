@@ -70,8 +70,8 @@ test("port 0 takes a free port and the handle names it", async (t) => {
 
 test("the firmware is the default one unless named, and bar speed is on unless turned off", async (t) => {
   const emulator = await start(t);
-  assert.equal(emulator.firmware.name, "1.4.1");
-  assert.equal((await firmwareOf(emulator)).version, "1.4.1");
+  assert.equal(emulator.firmware.name, "1.5.1");
+  assert.equal((await firmwareOf(emulator)).version, "1.5.1");
   assert.equal(emulator.barSpeed, true);
 });
 
@@ -83,7 +83,7 @@ test("options that cannot work are refused before anything is touched", async (t
   await assert.rejects(startServer({ port: 65536, dataDir }), RangeError);
   await assert.rejects(startServer({ port: Number.NaN, dataDir }), RangeError);
   await assert.rejects(startServer({ port: "8761", dataDir }), RangeError);
-  await assert.rejects(startServer({ port: port(0), dataDir, firmware: "no-such-firmware" }), { name: "FirmwareError", code: "unknown-firmware", message: /^Unknown firmware "no-such-firmware"\. The emulator has: 1\.4\.1, 1\.3\.1 / });
+  await assert.rejects(startServer({ port: port(0), dataDir, firmware: "no-such-firmware" }), { name: "FirmwareError", code: "unknown-firmware", message: /^Unknown firmware "no-such-firmware"\. The emulator has: 1\.5\.1, 1\.4\.1, 1\.3\.1 / });
   assert.ok(!existsSync(dataDir), "the data folder was not made");
   assert.deepEqual(await activeResourcesSettled(before), before);
 });

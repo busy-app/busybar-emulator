@@ -22,10 +22,11 @@ const READY = { pid: 4242, exe: "/Applications/BUSY Bar Emulator.app/Contents/Ma
 const KEY = "k".repeat(43);
 
 const FW = {
-  "1.4.1": { version: "1.4.1", api: "27.15.0", commit: "28c175b3b5c8cda231582d07b276690eaf94a136", alias: "latest", summary: "Release 1.4.1." },
-  "1.3.1": { version: "1.3.1", api: "27.14.0", commit: "8edd2da42ed2facbab73796c456746e7dcbed2e7", alias: "previous", summary: "Release 1.3.1." },
+  "1.5.1": { version: "1.5.1", api: "27.16.0", commit: "2847aa037360490a2e7806fcc5c03f2ac3544bb3", alias: "latest", summary: "Release 1.5.1." },
+  "1.4.1": { version: "1.4.1", api: "27.15.0", commit: "28c175b3b5c8cda231582d07b276690eaf94a136", alias: "previous", summary: "Release 1.4.1." },
+  "1.3.1": { version: "1.3.1", api: "27.14.0", commit: "8edd2da42ed2facbab73796c456746e7dcbed2e7", alias: null, summary: "Release 1.3.1." },
 };
-const resolve = (wanted) => (wanted === "latest" ? "1.4.1" : wanted === "previous" ? "1.3.1" : wanted);
+const resolve = (wanted) => (wanted === "latest" ? "1.5.1" : wanted === "previous" ? "1.4.1" : wanted);
 
 function setup(t) {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "busy-firmware-")));
@@ -53,7 +54,7 @@ function setup(t) {
  * A stand-in for system.mjs with an emulator whose server switches firmware as server.mjs does: `bar.runs` is the
  * firmware it runs, `bar.refuse` a refusal the next POST gets, `bar.pending` the one chosen for the next restart.
  */
-function fakeSystem(root, { running = true, runs = "1.4.1", chosen = null, refuse = null, pending = null, apps = [], tool = () => ({ code: 0, signal: null, output: "" }) } = {}) {
+function fakeSystem(root, { running = true, runs = "1.5.1", chosen = null, refuse = null, pending = null, apps = [], tool = () => ({ code: 0, signal: null, output: "" }) } = {}) {
   const bar = { runs, refuse, pending, apps };
   const sent = [];
   const asked = [];
@@ -77,12 +78,12 @@ function fakeSystem(root, { running = true, runs = "1.4.1", chosen = null, refus
       asked.push([method, body]);
       assert.equal(key, KEY);
       if (method === "GET") {
-        const firmwares = ["1.4.1", "1.3.1"].map((version) => ({ ...facts(version), running: version === bar.runs, available: true }));
+        const firmwares = ["1.5.1", "1.4.1", "1.3.1"].map((version) => ({ ...facts(version), running: version === bar.runs, available: true }));
         return { status: 200, body: JSON.stringify({ firmware: facts(bar.runs), firmwares, switching: null, pending: bar.pending ? facts(bar.pending) : null, notice: null }) };
       }
       if (bar.refuse) return { status: bar.refuse.status, body: JSON.stringify(bar.refuse.body) };
       const name = resolve(body.version);
-      if (!FW[name]) return { status: 400, body: JSON.stringify({ code: "firmware_unknown", error: `This emulator has no firmware ${JSON.stringify(body.version)}. It has: 1.4.1 (latest), 1.3.1 (previous).` }) };
+      if (!FW[name]) return { status: 400, body: JSON.stringify({ code: "firmware_unknown", error: `This emulator has no firmware ${JSON.stringify(body.version)}. It has: 1.5.1 (latest), 1.4.1 (previous), 1.3.1.` }) };
       const from = bar.runs;
       bar.runs = name;
       return { status: 200, body: JSON.stringify({ firmware: facts(name), from: facts(from), changed: from !== name, ms: 1234, pending: null }) };
@@ -119,7 +120,7 @@ async function call(argv, ctx, sys, { json = true } = {}) {
 }
 
 /** A project with a built package for API `api`, trusted. */
-function project(root, ctx, { id = "app.you.weather", api = "27.15.0" } = {}) {
+function project(root, ctx, { id = "app.you.weather", api = "27.16.0" } = {}) {
   const dir = path.join(root, "weather");
   const cli = path.join(dir, "node_modules", "@busy-app", "cli");
   mkdirSync(path.join(cli, "dist"), { recursive: true });
@@ -169,24 +170,24 @@ test("firmware: what the BUSY Bar runs, the firmwares with their API and marks, 
   const shown = await call(["firmware"], ctx, sys);
   assert.equal(shown.code, 0);
   const { firmware, firmwares, pending, running } = shown.json;
-  assert.deepEqual({ firmware, pending, running }, { firmware: { version: "1.4.1", api: "27.15.0", alias: "latest" }, pending: null, running: true });
-  assert.deepEqual(firmwares.map(({ version, api, alias, running: runs, available }) => [version, api, alias, runs, available]), [["1.4.1", "27.15.0", "latest", true, true], ["1.3.1", "27.14.0", "previous", false, true]]);
+  assert.deepEqual({ firmware, pending, running }, { firmware: { version: "1.5.1", api: "27.16.0", alias: "latest" }, pending: null, running: true });
+  assert.deepEqual(firmwares.map(({ version, api, alias, running: runs, available }) => [version, api, alias, runs, available]), [["1.5.1", "27.16.0", "latest", true, true], ["1.4.1", "27.15.0", "previous", false, true], ["1.3.1", "27.14.0", null, false, true]]);
   assert.deepEqual(sys.asked, [["GET", null]], "asked the management address, nothing switched");
   const text = (await call(["firmware"], ctx, sys, { json: false })).out;
-  assert.equal(text, ["The emulated BUSY Bar runs firmware 1.4.1 (latest), API 27.15.0.", "  1.4.1  latest    API 27.15.0  running", "  1.3.1  previous  API 27.14.0", `Switch: ${SELF} firmware use previous`].join("\n"));
+  assert.equal(text, ["The emulated BUSY Bar runs firmware 1.5.1 (latest), API 27.16.0.", "  1.5.1  latest    API 27.16.0  running", "  1.4.1  previous  API 27.15.0", "  1.3.1            API 27.14.0", `Switch: ${SELF} firmware use previous`].join("\n"));
   // Not on the latest: the catalog's firmware and the way back, last.
-  assert.equal((await call(["firmware"], ctx, fakeSystem(root, { runs: "1.3.1" }), { json: false })).out, ["The emulated BUSY Bar runs firmware 1.3.1 (previous), API 27.14.0.", "  1.4.1  latest    API 27.15.0", "  1.3.1  previous  API 27.14.0  running", "The catalog checks apps against 1.4.1, API 27.15.0. Back:", `  ${SELF} firmware use latest`].join("\n"));
+  assert.equal((await call(["firmware"], ctx, fakeSystem(root, { runs: "1.4.1" }), { json: false })).out, ["The emulated BUSY Bar runs firmware 1.4.1 (previous), API 27.15.0.", "  1.5.1  latest    API 27.16.0", "  1.4.1  previous  API 27.15.0  running", "  1.3.1            API 27.14.0", "The catalog checks apps against 1.5.1, API 27.16.0. Back:", `  ${SELF} firmware use latest`].join("\n"));
   // Chosen for the next restart in the window: said, with what applies it.
-  const waiting = fakeSystem(root, { pending: "1.3.1" });
-  assert.deepEqual((await call(["firmware"], ctx, waiting)).json.pending, { version: "1.3.1", api: "27.14.0", alias: "previous" });
-  assert.match((await call(["firmware"], ctx, waiting, { json: false })).out, new RegExp(`\\nChosen for the next restart: 1\\.3\\.1 \\(previous\\)\\. ${SELF.replace(/\./g, "\\.")} restart-bar applies it\\.\\n`));
+  const waiting = fakeSystem(root, { pending: "1.4.1" });
+  assert.deepEqual((await call(["firmware"], ctx, waiting)).json.pending, { version: "1.4.1", api: "27.15.0", alias: "previous" });
+  assert.match((await call(["firmware"], ctx, waiting, { json: false })).out, new RegExp(`\\nChosen for the next restart: 1\\.4\\.1 \\(previous\\)\\. ${SELF.replace(/\./g, "\\.")} restart-bar applies it\\.\\n`));
   // The management address cannot be asked (no lock here): the BUSY Bar's own /_emu/state and the engine's list.
-  const lockless = { ...fakeSystem(root, { runs: "1.3.1" }), readControl: () => ({ missing: "there is no run/server.lock" }) };
+  const lockless = { ...fakeSystem(root, { runs: "1.4.1" }), readControl: () => ({ missing: "there is no run/server.lock" }) };
   const plain = await call(["firmware"], ctx, lockless);
   assert.equal(plain.code, 0, JSON.stringify(plain.json));
-  assert.deepEqual([plain.json.firmware.version, plain.json.firmware.alias, plain.json.pending], ["1.3.1", "previous", null]);
+  assert.deepEqual([plain.json.firmware.version, plain.json.firmware.alias, plain.json.pending], ["1.4.1", "previous", null]);
   assert.match(plain.json.pending_unknown, /there is no run\/server\.lock/);
-  assert.equal(plain.json.firmwares.find((one) => one.running).version, "1.3.1");
+  assert.equal(plain.json.firmwares.find((one) => one.running).version, "1.4.1");
   // And switching needs it: no_management.
   assert.equal((await call(["firmware", "use", "latest"], ctx, lockless)).json.code, "no_management");
 });
@@ -223,22 +224,22 @@ test("firmware use: switches now, waits until the BUSY Bar's API answers with th
   assert.deepEqual(sys.asked.map(([method]) => method), ["GET", "POST"]);
   assert.deepEqual(sys.asked[1], ["POST", { version: "previous", when: "now" }]);
   const { firmware, from, changed, switch_ms: switchMs, pending } = done.json;
-  assert.deepEqual({ firmware, from, changed, switchMs, pending }, { firmware: { version: "1.3.1", api: "27.14.0", alias: "previous" }, from: { version: "1.4.1", api: "27.15.0", alias: "latest" }, changed: true, switchMs: 1234, pending: null });
+  assert.deepEqual({ firmware, from, changed, switchMs, pending }, { firmware: { version: "1.4.1", api: "27.15.0", alias: "previous" }, from: { version: "1.5.1", api: "27.16.0", alias: "latest" }, changed: true, switchMs: 1234, pending: null });
   assert.ok(Number.isInteger(done.json.ms));
   assert.ok(sys.sent.some(([method, pathname]) => method === "GET" && pathname === "/api/version"), "it waited for the BUSY Bar's API");
-  sys.bar.runs = "1.4.1";
+  sys.bar.runs = "1.5.1";
   const said = await call(["firmware", "use", "previous"], ctx, sys, { json: false });
   const text = said.out.split("\n");
   assert.equal(said.err, "Switching the emulated BUSY Bar's firmware to previous");
-  assert.match(text[0], /^The emulated BUSY Bar runs firmware 1\.3\.1 \(previous\), API 27\.14\.0, and keeps it after restarts\. Switched in \d+ ms\.$/);
-  assert.deepEqual(text.slice(1), ["Apps and their settings stay; the running app stopped.", "The catalog checks apps against 1.4.1, API 27.15.0. Back:", `  ${SELF} firmware use latest`]);
+  assert.match(text[0], /^The emulated BUSY Bar runs firmware 1\.4\.1 \(previous\), API 27\.15\.0, and keeps it after restarts\. Switched in \d+ ms\.$/);
+  assert.deepEqual(text.slice(1), ["Apps and their settings stay; the running app stopped.", "The catalog checks apps against 1.5.1, API 27.16.0. Back:", `  ${SELF} firmware use latest`]);
   // The one that runs: nothing changes, and it says so.
-  const same = await call(["firmware", "use", "1.3.1"], ctx, sys);
+  const same = await call(["firmware", "use", "1.4.1"], ctx, sys);
   assert.deepEqual([same.code, same.json.changed], [0, false]);
   const already = await call(["firmware", "use", "previous"], ctx, sys, { json: false });
-  assert.equal(already.out, "The emulated BUSY Bar already runs firmware 1.3.1 (previous), API 27.14.0.");
+  assert.equal(already.out, "The emulated BUSY Bar already runs firmware 1.4.1 (previous), API 27.15.0.");
   assert.equal(already.err, "", "no line of switching when nothing changes");
-  assert.equal((await call(["firmware", "use", "9.9"], ctx, sys, { json: false })).err.split("\n")[0], "busy-emulator: This emulator has no firmware \"9.9\". It has: 1.4.1 (latest), 1.3.1 (previous).", "nor for one there is not");
+  assert.equal((await call(["firmware", "use", "9.9"], ctx, sys, { json: false })).err.split("\n")[0], "busy-emulator: This emulator has no firmware \"9.9\". It has: 1.5.1 (latest), 1.4.1 (previous), 1.3.1.", "nor for one there is not");
   // Back to the latest: no line about the latest any more.
   const back = await call(["firmware", "use", "latest"], ctx, sys, { json: false });
   assert.doesNotMatch(back.out, /catalog checks/);
@@ -250,12 +251,12 @@ test("firmware use: the server's refusals keep their codes, with a hint; a wrong
   assert.deepEqual([unknown.code, unknown.json.code], [1, "firmware_unknown"]);
   assert.match(unknown.json.message, /no firmware "9\.9"/);
   assert.match(unknown.json.hint, /firmware lists the firmwares/);
-  const switching = await call(["firmware", "use", "previous"], ctx, fakeSystem(root, { refuse: { status: 409, body: { code: "firmware_switching", error: "The emulated BUSY Bar is switching to firmware 1.4.1 now.", hint: "Wait until it is up, then ask for firmware 1.3.1 again." } } }));
-  assert.deepEqual([switching.code, switching.json.code, switching.json.hint], [1, "firmware_switching", "Wait until it is up, then ask for firmware 1.3.1 again."]);
-  const failed = await call(["firmware", "use", "previous"], ctx, fakeSystem(root, { refuse: { status: 500, body: { code: "firmware_start_failed", error: "Firmware 1.3.1 cannot start: broken.", hint: "The BUSY Bar runs firmware 1.4.1 as before.", firmware: FW["1.4.1"] } } }));
-  assert.deepEqual([failed.json.code, failed.json.firmware], ["firmware_start_failed", { version: "1.4.1", api: "27.15.0", alias: "latest" }]);
-  assert.match(failed.json.hint, /^The BUSY Bar runs firmware 1\.4\.1 as before\. .* logs says more\.$/);
-  for (const words of [["firmware", "use"], ["firmware", "flash", "1.3.1"], ["firmware", "use", "1.3.1", "now"]]) {
+  const switching = await call(["firmware", "use", "previous"], ctx, fakeSystem(root, { refuse: { status: 409, body: { code: "firmware_switching", error: "The emulated BUSY Bar is switching to firmware 1.5.1 now.", hint: "Wait until it is up, then ask for firmware 1.4.1 again." } } }));
+  assert.deepEqual([switching.code, switching.json.code, switching.json.hint], [1, "firmware_switching", "Wait until it is up, then ask for firmware 1.4.1 again."]);
+  const failed = await call(["firmware", "use", "previous"], ctx, fakeSystem(root, { refuse: { status: 500, body: { code: "firmware_start_failed", error: "Firmware 1.4.1 cannot start: broken.", hint: "The BUSY Bar runs firmware 1.5.1 as before.", firmware: FW["1.5.1"] } } }));
+  assert.deepEqual([failed.json.code, failed.json.firmware], ["firmware_start_failed", { version: "1.5.1", api: "27.16.0", alias: "latest" }]);
+  assert.match(failed.json.hint, /^The BUSY Bar runs firmware 1\.5\.1 as before\. .* logs says more\.$/);
+  for (const words of [["firmware", "use"], ["firmware", "flash", "1.4.1"], ["firmware", "use", "1.4.1", "now"]]) {
     const wrong = await call(words, ctx, fakeSystem(root));
     assert.deepEqual([wrong.code, wrong.json.code], [2, "usage"], words.join(" "));
   }
@@ -268,26 +269,26 @@ test("firmware use: the server's refusals keep their codes, with a hint; a wrong
 
 test("status and version name the firmware the BUSY Bar runs the same way: firmware { version, api }", async (t) => {
   const { root, ctx } = setup(t);
-  const sys = fakeSystem(root, { runs: "1.3.1" });
+  const sys = fakeSystem(root, { runs: "1.4.1" });
   const status = await call(["status"], ctx, sys);
   const version = await call(["version"], ctx, sys);
-  assert.deepEqual(status.json.firmware, { version: "1.3.1", api: "27.14.0", alias: "previous" });
+  assert.deepEqual(status.json.firmware, { version: "1.4.1", api: "27.15.0", alias: "previous" });
   const { firmware: shown } = await call(["firmware"], ctx, sys).then((one) => one.json);
   assert.deepEqual(shown, status.json.firmware, "firmware, status and version: the same object");
   const { commit, ...same } = version.json.firmware;
   assert.deepEqual(same, status.json.firmware);
-  assert.equal(commit, FW["1.3.1"].commit);
+  assert.equal(commit, FW["1.4.1"].commit);
   assert.equal(version.json.firmware_source, "running");
-  assert.match((await call(["status"], ctx, sys, { json: false })).out, /^The emulator is running: the BUSY Bar answers at http:\/\/127\.0\.0\.1:8640 \(process 4242\), on firmware 1\.3\.1 \(previous\), API 27\.14\.0\.$/);
-  assert.match((await call(["version"], ctx, sys, { json: false })).out, /\nFirmware 1\.3\.1 \(previous\), API 27\.14\.0, commit 8edd2da4 \(running\)\n/);
+  assert.match((await call(["status"], ctx, sys, { json: false })).out, /^The emulator is running: the BUSY Bar answers at http:\/\/127\.0\.0\.1:8640 \(process 4242\), on firmware 1\.4\.1 \(previous\), API 27\.15\.0\.$/);
+  assert.match((await call(["version"], ctx, sys, { json: false })).out, /\nFirmware 1\.4\.1 \(previous\), API 27\.15\.0, commit 28c175b3 \(running\)\n/);
   // Without the management address (a stand-in with no key): the BUSY Bar's own /_emu/state says it.
-  const plain = { ...fakeSystem(root, { runs: "1.3.1" }), askFirmware: undefined };
-  assert.deepEqual((await call(["status"], ctx, plain)).json.firmware, { version: "1.3.1", api: "27.14.0", alias: "previous" });
+  const plain = { ...fakeSystem(root, { runs: "1.4.1" }), askFirmware: undefined };
+  assert.deepEqual((await call(["status"], ctx, plain)).json.firmware, { version: "1.4.1", api: "27.15.0", alias: "previous" });
   // Not running: status has none; version names the one the next start runs.
   assert.equal((await call(["status"], ctx, fakeSystem(root, { running: false }))).json.firmware, null);
-  const next = await call(["version"], ctx, fakeSystem(root, { running: false, chosen: "1.3.1" }));
-  assert.deepEqual([next.json.firmware.version, next.json.firmware_source], ["1.3.1", "chosen"]);
-  assert.match((await call(["version"], ctx, fakeSystem(root, { running: false, chosen: "1.3.1" }), { json: false })).out, /\nFirmware 1\.3\.1 \(previous\), API 27\.14\.0, commit 8edd2da4 \(not running; starts on it\)\n/);
+  const next = await call(["version"], ctx, fakeSystem(root, { running: false, chosen: "1.4.1" }));
+  assert.deepEqual([next.json.firmware.version, next.json.firmware_source], ["1.4.1", "chosen"]);
+  assert.match((await call(["version"], ctx, fakeSystem(root, { running: false, chosen: "1.4.1" }), { json: false })).out, /\nFirmware 1\.4\.1 \(previous\), API 27\.15\.0, commit 28c175b3 \(not running; starts on it\)\n/);
 });
 
 // ---------------------------------------------------------------- MCP
@@ -322,39 +323,44 @@ test("the firmware that runs an app: the oldest whose API is not older than the 
 
 test("api_mismatch: both numbers as firmware and API, then both ways out in order; the firmware named is the one that runs the app", (t) => {
   const { ctx } = setup(t);
-  const firmwares = [FW["1.4.1"], FW["1.3.1"]].map((one) => ({ ...one, available: true }));
-  const refusal = apiMismatch(ctx, { id: "app.you.weather", name: "Weather", api: "27.15.0", manifest: "src/appmeta/manifest.json", running: { version: "1.3.1", api: "27.14.0" }, firmwares });
+  const firmwares = [FW["1.5.1"], FW["1.4.1"]].map((one) => ({ ...one, available: true }));
+  const refusal = apiMismatch(ctx, { id: "app.you.weather", name: "Weather", api: "27.16.0", manifest: "src/appmeta/manifest.json", running: { version: "1.4.1", api: "27.15.0" }, firmwares });
   assert.equal(refusal.code, "api_mismatch");
-  assert.equal(refusal.message, "Weather needs API 27.15.0; this BUSY Bar runs firmware 1.3.1, API 27.14.0.");
-  assert.equal(refusal.hint, `If Weather needs nothing newer, set api_version to 27.14.0 in src/appmeta/manifest.json and build again. Or switch:\n  ${SELF} firmware use latest`);
-  assert.deepEqual(refusal.extra, { id: "app.you.weather", api_version: "27.15.0", firmware: { version: "1.3.1", api: "27.14.0" }, needs_firmware: { version: "1.4.1", api: "27.15.0", alias: "latest" }, manifest: "src/appmeta/manifest.json" });
+  assert.equal(refusal.message, "Weather needs API 27.16.0; this BUSY Bar runs firmware 1.4.1, API 27.15.0.");
+  assert.equal(refusal.hint, `If Weather needs nothing newer, set api_version to 27.15.0 in src/appmeta/manifest.json and build again. Or switch:\n  ${SELF} firmware use latest`);
+  assert.deepEqual(refusal.extra, { id: "app.you.weather", api_version: "27.16.0", firmware: { version: "1.4.1", api: "27.15.0" }, needs_firmware: { version: "1.5.1", api: "27.16.0", alias: "latest" }, manifest: "src/appmeta/manifest.json" });
   // Newer than every firmware here: no firmware to name, and the way to a newer emulator.
-  const none = apiMismatch(ctx, { name: "Weather", api: "28.0.0", manifest: "src/appmeta/manifest.json", running: { version: "1.4.1", api: "27.15.0" }, firmwares });
-  assert.equal(none.message, "Weather needs API 28.0.0; this BUSY Bar runs firmware 1.4.1, API 27.15.0. No firmware here has API 28.0.0; the newest is 1.4.1, API 27.15.0.");
-  assert.equal(none.hint, `Set api_version to 27.15.0 or lower, or look for a newer emulator:\n  ${SELF} update --check`);
+  const none = apiMismatch(ctx, { name: "Weather", api: "28.0.0", manifest: "src/appmeta/manifest.json", running: { version: "1.5.1", api: "27.16.0" }, firmwares });
+  assert.equal(none.message, "Weather needs API 28.0.0; this BUSY Bar runs firmware 1.5.1, API 27.16.0. No firmware here has API 28.0.0; the newest is 1.5.1, API 27.16.0.");
+  assert.equal(none.hint, `Set api_version to 27.16.0 or lower, or look for a newer emulator:\n  ${SELF} update --check`);
   assert.equal(none.extra.needs_firmware, null);
+  // Three firmwares: on 1.3.1 an app of 1.4.1's API needs 1.4.1, the oldest that runs it, not the latest.
+  const all = [FW["1.5.1"], FW["1.4.1"], FW["1.3.1"]].map((one) => ({ ...one, available: true }));
+  const older = apiMismatch(ctx, { name: "Weather", api: "27.15.0", manifest: "src/appmeta/manifest.json", running: { version: "1.3.1", api: "27.14.0" }, firmwares: all });
+  assert.deepEqual(older.extra.needs_firmware, { version: "1.4.1", api: "27.15.0", alias: "previous" });
+  assert.equal(older.hint, `If Weather needs nothing newer, set api_version to 27.14.0 in src/appmeta/manifest.json and build again. Or switch:\n  ${SELF} firmware use previous`);
 });
 
 test("install, run and dev refuse a package for a newer API than the firmware's before busy-cli runs, with api_mismatch", async (t) => {
   const { root, ctx } = setup(t);
   const dir = project(root, ctx);
   for (const words of [["install", dir], ["run", dir], ["dev", dir, "--once"]]) {
-    const sys = fakeSystem(root, { runs: "1.3.1" });
+    const sys = fakeSystem(root, { runs: "1.4.1" });
     if (words[0] === "dev") sys.followConsole = () => ({ opened: Promise.resolve({}), close() {} });
     const refused = await call(words, ctx, sys);
     assert.deepEqual([refused.code, refused.json.code], [1, "api_mismatch"], words.join(" ") + JSON.stringify(refused.json));
-    assert.deepEqual(refused.json.firmware, { version: "1.3.1", api: "27.14.0" });
-    assert.deepEqual(refused.json.needs_firmware, { version: "1.4.1", api: "27.15.0", alias: "latest" });
-    assert.equal(refused.json.hint, `If app.you.weather needs nothing newer, set api_version to 27.14.0 in src/appmeta/manifest.json and build again. Or switch:\n  ${SELF} firmware use latest`);
+    assert.deepEqual(refused.json.firmware, { version: "1.4.1", api: "27.15.0" });
+    assert.deepEqual(refused.json.needs_firmware, { version: "1.5.1", api: "27.16.0", alias: "latest" });
+    assert.equal(refused.json.hint, `If app.you.weather needs nothing newer, set api_version to 27.15.0 in src/appmeta/manifest.json and build again. Or switch:\n  ${SELF} firmware use latest`);
     assert.ok(!sys.tools.some((request) => request.args.includes("install")), `${words[0]}: busy-cli app install never ran`);
   }
   // dev tells it as its round's event, and goes on watching without --once.
-  const sys = fakeSystem(root, { runs: "1.3.1" });
+  const sys = fakeSystem(root, { runs: "1.4.1" });
   sys.followConsole = () => ({ opened: Promise.resolve({}), close() {} });
   const text = await call(["dev", dir, "--once"], ctx, sys, { json: false });
-  assert.match(text.out, /failed +app\.you\.weather needs API 27\.15\.0; this BUSY Bar runs firmware 1\.3\.1, API 27\.14\.0\.\nIf app\.you\.weather needs nothing newer, set api_version to 27\.14\.0/);
+  assert.match(text.out, /failed +app\.you\.weather needs API 27\.16\.0; this BUSY Bar runs firmware 1\.4\.1, API 27\.15\.0\.\nIf app\.you\.weather needs nothing newer, set api_version to 27\.15\.0/);
   // On a firmware that takes it: busy-cli installs it.
-  const fits = fakeSystem(root, { runs: "1.4.1" });
+  const fits = fakeSystem(root, { runs: "1.5.1" });
   const installed = await call(["install", dir], ctx, fits);
   assert.equal(installed.code, 0, JSON.stringify(installed.json));
   assert.ok(fits.tools.some((request) => request.args.includes("install")));
@@ -362,8 +368,8 @@ test("install, run and dev refuse a package for a newer API than the firmware's 
 
 test("run <app-id>: an app on the BUSY Bar for a newer API is api_mismatch, not run_failed", async (t) => {
   const { root, ctx } = setup(t);
-  const sys = fakeSystem(root, { runs: "1.3.1", apps: [{ id: "app.you.weather", api_version: "27.15.0" }] });
+  const sys = fakeSystem(root, { runs: "1.4.1", apps: [{ id: "app.you.weather", api_version: "27.16.0" }] });
   const refused = await call(["run", "app.you.weather"], ctx, sys);
-  assert.deepEqual([refused.code, refused.json.code, refused.json.api_version], [1, "api_mismatch", "27.15.0"]);
+  assert.deepEqual([refused.code, refused.json.code, refused.json.api_version], [1, "api_mismatch", "27.16.0"]);
   assert.match(refused.json.hint, /in its project's manifest and build again\. Or switch:\n {2}.* firmware use latest$/);
 });

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 import { execProgram } from "../../../engine/programs.mjs";
+import { builtPackageProblem } from "../app-package.mjs";
 import { alive, gone, hangingTool, personEnvironment, pidsIn, poisonedFolder } from "./test-support.mjs";
 import {
   busyCliScript,
@@ -223,6 +224,119 @@ test("macOS: busy-cli's tar packs no PaxHeader and no ._ entries from a folder w
   const ours = names(path.join(work, "ours.tgz"));
   assert.doesNotMatch(ours, /PaxHeader|\._|LIBARCHIVE/);
   assert.match(ours, /id\/scripts\/main\.js/);
+});
+
+// EMU-369: on exFAT, FAT and network disks macOS keeps a file's attributes in a real "._<name>" file beside it, also in
+// dist/ while busy-cli builds there. With COPYFILE_DISABLE=1 the system's tar packs those as ordinary files (with a PAX
+// header for their flag "hidden"). The archive is whole, but macOS's own tar takes each "._X" entry for the attributes
+// of the entry after it and, when it is the last, says "Truncated input file". The `tar` of tools/bin leaves out
+// "._*" and .DS_Store, file flags and ACLs when it creates an archive, and lists and extracts as the system's does.
+/** A program's run as { status, stdout, stderr }: execProgram, which throws on a code other than 0, caught. */
+function ran(file, args, options = {}) {
+  try {
+    return { status: 0, stdout: execProgram(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...options }), stderr: "" };
+  } catch (e) {
+    if (e?.status === undefined) throw e;
+    return { status: e.status, stdout: String(e.stdout ?? ""), stderr: String(e.stderr ?? "") };
+  }
+}
+/** Packs <work>/app/id with `tar` (a path), as busy-cli does; the archive's tar bytes and whether macOS's tar lists it. */
+function packed(tar, work, out) {
+  const made = ran(tar, ["-czf", out, "-C", path.join(work, "app"), "id"], { env: { PATH: "/usr/bin:/bin", COPYFILE_DISABLE: "1" }, encoding: "utf8" });
+  assert.equal(made.status, 0, made.stderr);
+  const listed = ran("/usr/bin/tar", ["-tzf", out], { encoding: "utf8" });
+  return { text: gunzipSync(readFileSync(out)).toString("latin1"), listed, problem: builtPackageProblem(readFileSync(out)) };
+}
+function appFolder(work) {
+  const folder = path.join(work, "app", "id");
+  mkdirSync(path.join(folder, "scripts"), { recursive: true });
+  mkdirSync(path.join(folder, "appmeta"), { recursive: true });
+  writeFileSync(path.join(folder, "scripts", "main.js"), "// app\n");
+  writeFileSync(path.join(folder, "appmeta", "manifest.json"), "{}\n");
+  return folder;
+}
+const macOnly = { skip: process.platform !== "darwin" && "macOS: the system's tar and its \"._\" files" };
+
+test("macOS: busy-cli's tar packs no ._* or .DS_Store from a folder that has them, and macOS's tar lists the archive whole", macOnly, () => {
+  const work = realpathSync(temporary());
+  const folder = appFolder(work);
+  // What exFAT leaves beside each file, planted by hand: an AppleDouble file with the flag "hidden"; Finder's .DS_Store.
+  const appleDouble = Buffer.concat([Buffer.from("00051607000200004d6163204f53205820202020202020200001", "hex"), Buffer.alloc(4096 - 26)]);
+  for (const name of ["._main.js", "._id"]) {
+    const at = name === "._id" ? path.join(work, "app", name) : path.join(folder, "scripts", name);
+    writeFileSync(at, appleDouble);
+    execProgram("/usr/bin/chflags", ["hidden", at]);
+  }
+  writeFileSync(path.join(folder, "scripts", "._last.js"), appleDouble);
+  writeFileSync(path.join(folder, ".DS_Store"), "x");
+  mkdirSync(path.join(folder, "._dir"));
+  writeFileSync(path.join(folder, "._dir", "x.png"), "x");
+  writeFileSync(path.join(folder, "scripts", "a._b.js"), "// kept: ._ is not at the start of the name\n");
+  const plain = packed("/usr/bin/tar", work, path.join(work, "plain.tgz"));
+  assert.match(plain.text, /id\/scripts\/\._main\.js/, "the cause: the system's tar packs them as files");
+  assert.equal(plain.problem.code, "mac_files");
+  const shims = writeShims(path.join(work, "data"), "darwin");
+  const ours = packed(path.join(shims, "tar"), work, path.join(work, "ours.tgz"));
+  assert.doesNotMatch(ours.text, /\/\._|DS_Store|PaxHeader|SCHILY|LIBARCHIVE/);
+  assert.match(ours.text, /id\/scripts\/main\.js/);
+  assert.match(ours.text, /id\/scripts\/a\._b\.js/);
+  assert.equal(ours.listed.status, 0, ours.listed.stderr);
+  assert.equal(ours.problem, null);
+  // Listing and extracting go through as they are: bsdtar refuses --no-xattrs in mode -t.
+  const tar = path.join(shims, "tar");
+  for (const args of [["-tzf", path.join(work, "ours.tgz")], ["tzf", path.join(work, "ours.tgz")]]) {
+    const listed = ran(tar, args, { encoding: "utf8" });
+    assert.equal(listed.status, 0, `${args.join(" ")}: ${listed.stderr}`);
+    assert.match(listed.stdout, /id\/scripts\/main\.js/);
+  }
+  mkdirSync(path.join(work, "out"));
+  assert.equal(ran(tar, ["-xzf", path.join(work, "ours.tgz"), "-C", path.join(work, "out")]).status, 0);
+  assert.ok(existsSync(path.join(work, "out", "id", "scripts", "main.js")));
+  // Every way of writing an archive leaves them out: the old style without a dash, whatever the order of its letters
+  // (f not last: "cfz" is -c -f <archive> -z, not an archive named "z"; "cbf 20" takes 20 for -b), long options
+  // abbreviated as bsdtar takes them, and appending or updating an archive.
+  const env = { PATH: "/usr/bin:/bin", COPYFILE_DISABLE: "1" };
+  const entries = (file) => ran("/usr/bin/tar", ["-tf", file], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  const kept = entries(path.join(work, "ours.tgz")).sort();
+  assert.deepEqual(kept, ["id/", "id/appmeta/", "id/appmeta/manifest.json", "id/scripts/", "id/scripts/a._b.js", "id/scripts/main.js"]);
+  const app = path.join(work, "app");
+  for (const [label, args, file] of [
+    ["czf", (f) => ["czf", f, "-C", app, "id"], "w1.tgz"],
+    ["cfz", (f) => ["cfz", f, "-C", app, "id"], "w2.tgz"],
+    ["cbf 20", (f) => ["cbf", "20", f, "-C", app, "id"], "w3.tar"],
+    ["--crea", (f) => ["--crea", "-z", "-f", f, "-C", app, "id"], "w4.tgz"],
+    ["--create", (f) => ["--create", "--file", f, "-C", app, "id"], "w5.tar"],
+  ]) {
+    const made = ran(tar, args(path.join(work, file)), { env, encoding: "utf8" });
+    assert.equal(made.status, 0, `${label}: ${made.stderr}`);
+    assert.deepEqual(entries(path.join(work, file)).sort(), kept, label);
+  }
+  assert.ok(!existsSync(path.join(work, "z")), "cfz made no archive named z");
+  for (const [label, words] of [["-r", ["-rf"]], ["--append", ["--append", "-f"]], ["-u", ["-uf"]], ["--upd", ["--upd", "-f"]], ["rf", ["rf"]], ["uf", ["uf"]]]) {
+    const file = path.join(work, `add-${label.replace(/\W/g, "")}.tar`);
+    assert.equal(ran(tar, ["-cf", file, "-C", app, "id/scripts/main.js"], { env }).status, 0);
+    const added = ran(tar, [...words, file, "-C", app, "id"], { env, encoding: "utf8" });
+    assert.equal(added.status, 0, `${label}: ${added.stderr}`);
+    const names = entries(file);
+    assert.ok(names.includes("id/scripts/a._b.js"), `${label}: ${names}`);
+    assert.deepEqual(names.filter((name) => /(?:^|\/)(?:\._|\.DS_Store)/.test(name)), [], label);
+  }
+});
+
+// The same on a real exFAT or FAT folder (EMU_TEST_SIDECAR_DIR), where macOS makes the "._" files itself.
+const sidecarDir = process.env.EMU_TEST_SIDECAR_DIR;
+test("macOS, on a FAT or exFAT folder (EMU_TEST_SIDECAR_DIR): busy-cli's tar packs none of the \"._\" files macOS makes there", { skip: (!sidecarDir && "set EMU_TEST_SIDECAR_DIR to a folder on a FAT or exFAT volume to run it") || macOnly.skip }, (t) => {
+  const work = mkdtempSync(path.join(sidecarDir, "emu-tar-test-"));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const folder = appFolder(work);
+  for (const target of [folder, path.join(folder, "scripts"), path.join(folder, "scripts", "main.js"), path.join(folder, "appmeta", "manifest.json")]) execProgram("/usr/bin/xattr", ["-w", "com.apple.provenance", "x", target]);
+  assert.ok(existsSync(path.join(folder, "scripts", "._main.js")), "EMU_TEST_SIDECAR_DIR is on a volume that makes \"._\" files");
+  const plain = packed("/usr/bin/tar", work, path.join(work, "plain.tgz"));
+  assert.equal(plain.problem?.code, "mac_files", "the cause: the system's tar packs them");
+  const ours = packed(path.join(writeShims(path.join(work, "data"), "darwin"), "tar"), work, path.join(work, "ours.tgz"));
+  assert.doesNotMatch(ours.text, /\/\._|DS_Store|PaxHeader/);
+  assert.equal(ours.listed.status, 0, ours.listed.stderr);
+  assert.equal(ours.problem, null);
 });
 
 // ------------------------------------------------------------------------------------------- running, with a project

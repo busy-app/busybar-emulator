@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // BUSY Bar emulator server: the bar's HTTP API on localhost, backed by the firmware's JS runtime in wasm.
 //
-//   node emulator/packages/server/index.mjs [--port 8640] [--control-port <port>] [--data <dir>] [--firmware 1.4.1|1.3.1]
+//   node emulator/packages/server/index.mjs [--port 8640] [--control-port <port>] [--data <dir>] [--firmware 1.5.1|1.4.1|1.3.1]
 //       [--allow-origin <origin>]... [--window-origin <origin>] [--allow-local <port>]... [--fast] [--verbose]
 //   node emulator/packages/server/index.mjs --help | --version
 //

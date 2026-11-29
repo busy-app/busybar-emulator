@@ -27,12 +27,15 @@
 //   takes "C:" for a host), on macOS /usr/bin (the system's tar before one of Homebrew), then the caller's PATH.
 // - Node's compile cache, which npm turns on, in the data folder too (NODE_COMPILE_CACHE; otherwise it goes to the
 //   system's temporary folder).
-// - macOS: COPYFILE_DISABLE=1, so that the system's tar packs no AppleDouble (._*) files into the app's package, and
-//   a `tar` in tools/bin that is the system's with --no-xattrs (EMU-345): COPYFILE_DISABLE does not stop bsdtar from
-//   writing a file's extended attributes (com.apple.provenance, com.apple.quarantine, which macOS puts on the files
-//   of a folder under /private/tmp or of a download) as PAX headers ("PaxHeader/<name>" entries), which the BUSY Bar
-//   does not extract and logs. busy-cli packs by calling `tar` by name. A file name outside ASCII or over 100
-//   characters still gets a PAX header for its path (EMU-347).
+// - macOS: COPYFILE_DISABLE=1, so that the system's tar makes no AppleDouble (._*) entries of its own for the files'
+//   attributes, and a `tar` in tools/bin that is the system's with --no-xattrs (EMU-345): COPYFILE_DISABLE does not
+//   stop bsdtar from writing a file's extended attributes (com.apple.provenance, com.apple.quarantine, which macOS
+//   puts on the files of a folder under /private/tmp or of a download) as PAX headers ("PaxHeader/<name>" entries),
+//   which the BUSY Bar does not extract and logs. On exFAT, FAT and network disks macOS keeps the attributes in real
+//   "._<name>" files beside each file, dist/ included while busy-cli builds there; COPYFILE_DISABLE makes bsdtar pack
+//   them as ordinary files (with a PAX header for their flag "hidden"), so the `tar` of tools/bin also leaves out
+//   "._*" and .DS_Store, ACLs and flags (EMU-369). busy-cli packs by calling `tar` by name. A file name outside ASCII
+//   or over 100 characters still gets a PAX header for its path (EMU-347).
 //
 // The `npm` and `npx` in tools/bin are scripts that start the bundled Node on npm-cli.js and npx-cli.js. The paths come
 // from the environment (BUSY_EMULATOR_NODE, BUSY_EMULATOR_NPM_CLI, BUSY_EMULATOR_NPX_CLI), not from the file: a batch
@@ -158,11 +161,55 @@ export function toolEnvironment(env, { platform, tools, dataDir, windowsDir = nu
   return out;
 }
 
+// The `tar` of tools/bin on macOS: the system's, and an archive it writes leaves out the files' extended attributes,
+// ACLs and flags (bsdtar writes each as a PAX header; the "._" files of exFAT have the flag "hidden") and every "._*"
+// and .DS_Store (EMU-369). bsdtar refuses --no-xattrs and the like in a mode that reads (-t: "not permitted in mode
+// -t"), so they are given only when an argument writes: a group of short options with c, r or u (create, append,
+// update); a long option bsdtar takes for --create, --append or --update, abbreviated too (--crea); or the old style,
+// a first argument without a dash with c, r or u in it (tar cfz out.tgz dir). The old style is written out letter by
+// letter first (-c -f out.tgz -z), each letter that takes a value (bsdtar's b, C, f, I, s, T, W, X) with the next word
+// in order: given on with options before it, bsdtar would not read it as the old style, and "-cfz" would make an
+// archive named "z".
+const TAR_SHIM = [
+  "#!/bin/sh",
+  "# BUSY Bar Emulator: the system's tar. An archive it writes (creates, appends to or updates) gets no extended",
+  "# attributes, ACLs or file flags (PAX headers) and no ._* or .DS_Store files of macOS.",
+  "write() { exec /usr/bin/tar --no-xattrs --no-acls --no-fflags --exclude '._*' --exclude .DS_Store \"$@\"; }",
+  "case \"$1\" in",
+  "  -*|\"\") ;;",
+  "  *[cru]*)",
+  "    # Old style (tar cfz out.tgz dir): each letter is an option, and those that take a value take the next words in",
+  "    # order. Written out as -c -f out.tgz -z, so that the options put before them do not change what they mean.",
+  "    letters=$1",
+  "    shift",
+  "    left=$#",
+  "    while [ -n \"$letters\" ]; do",
+  "      letter=${letters%\"${letters#?}\"}",
+  "      letters=${letters#?}",
+  "      case \"$letter\" in",
+  "        [bCfIsTWX]) if [ \"$left\" -gt 0 ]; then set -- \"$@\" \"-$letter\" \"$1\"; shift; left=$((left - 1)); else set -- \"$@\" \"-$letter\"; fi ;;",
+  "        *) set -- \"$@\" \"-$letter\" ;;",
+  "      esac",
+  "    done",
+  "    while [ \"$left\" -gt 0 ]; do word=$1; shift; set -- \"$@\" \"$word\"; left=$((left - 1)); done",
+  "    write \"$@\" ;;",
+  "esac",
+  "for arg in \"$@\"; do",
+  "  case \"$arg\" in",
+  "    --cr*|--ap*|--up*) write \"$@\" ;;",
+  "    --*) ;;",
+  "    -*[cru]*) write \"$@\" ;;",
+  "  esac",
+  "done",
+  "exec /usr/bin/tar \"$@\"",
+  "",
+].join("\n");
+
 /** The scripts in tools/bin, by file name. Their paths come from the environment (see the top of the file). */
 export function shimFiles(platform) {
   const sh = (cli) => `#!/bin/sh\n# BUSY Bar Emulator: npm on the Node inside the app, for the scripts of a project it builds.\nexec "$BUSY_EMULATOR_NODE" "$${cli}" "$@"\n`;
   const files = { npm: sh("BUSY_EMULATOR_NPM_CLI"), npx: sh("BUSY_EMULATOR_NPX_CLI") };
-  if (platform === "darwin") files.tar = `#!/bin/sh\n# BUSY Bar Emulator: the system's tar without the files' extended attributes, which it would pack as PAX headers.\nexec /usr/bin/tar --no-xattrs "$@"\n`;
+  if (platform === "darwin") files.tar = TAR_SHIM;
   if (platform === "win32") {
     // cmd.exe runs npm.cmd for a script that says `npm`; the sh scripts beside it are for a script-shell of sh.
     const cmd = (cli) => `@"%BUSY_EMULATOR_NODE%" "%${cli}%" %*\r\n`;

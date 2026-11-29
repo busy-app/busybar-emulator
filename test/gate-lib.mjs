@@ -137,6 +137,13 @@ export const ALLOWED_SKIPS = Object.freeze([
     where: "the api suite compares with test/api/bar-<firmware>.json when there is one; it is made on a BUSY Bar by hand (node emulator/test/api.mjs --bar --record; EMU-317 for 1.4.1)",
     match: [/^no recording of a BUSY Bar's API answers in test\/api\/ /],
   },
+  // Allowed in a release's gate too (EMU_GATE_RELEASE=1; no `release: false`), on purpose: 0.1.0-beta.8 ships 1.5.1
+  // with these two scenes waiting for the BUSY Bar's recording (ADR-0013, the exception for 1.5.1). EMU-372 removes them.
+  {
+    layer: "recordings of a BUSY Bar on firmware 1.5.1",
+    where: "EMU-372: a comparison suite's scenes that 1.5.1 changed are compared once a BUSY Bar on 1.5.1 is recorded; until then each names the firmware commit that changed it (test/<suite>/1.5.1/borrowed.json, awaiting)",
+    match: [/^awaiting a recording of a BUSY Bar on 1\.5\.1 \(EMU-372\): /],
+  },
   {
     layer: "the engine's build",
     where: "by hand when the WebAssembly is built again (npm run build:engine, with EMU_FIRMWARE_REPO and EMSDK)",

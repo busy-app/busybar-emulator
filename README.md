@@ -56,8 +56,8 @@ install it for the current user and start it. See [install.md](public-docs/insta
 
 # Features
 
-- Run the BUSY Bar's own firmware, 1.4.1 or 1.3.1, compiled to WebAssembly: the JavaScript runtime, the displays,
-  the system screens and the local web. Switch between the two while it runs.
+- Run the BUSY Bar's own firmware, 1.5.1, 1.4.1 or 1.3.1, compiled to WebAssembly: the JavaScript runtime, the
+  displays, the system screens and the local web. Switch between them while it runs.
 - See both displays and use every control: the mode switch, Start / Pause, Back and the wheel, flat or in 3D
 - Run your app at a BUSY Bar's speed, with its memory, `fetch` and API limits
 - Install and run apps with the official `busy-cli`, as on a BUSY Bar

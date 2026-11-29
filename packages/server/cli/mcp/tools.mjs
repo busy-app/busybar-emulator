@@ -135,7 +135,7 @@ export const TOOLS = [
     name: "build",
     timeout: 15 * MINUTE,
     title: "Build the project",
-    description: "Builds the project (busy-cli build; installs its dependencies first when they are missing) into dist/<id>.tgz. Does not install or start it: run or refresh does. Errors: `tool_failed` (the compiler's or bundler's own words in `output`: fix the code and build again), `settings_invalid` (`field` and `problem` name what to change in src/appmeta/settings.json), `untrusted_project`.",
+    description: "Builds the project (busy-cli build; installs its dependencies first when they are missing) into dist/<id>.tgz. Does not install or start it: run or refresh does. Errors: `tool_failed` (the compiler's or bundler's own words in `output`: fix the code and build again), `settings_invalid` (`field` and `problem` name what to change in src/appmeta/settings.json), `broken_package` or `mac_files` (the archive cannot be read to its end, or holds macOS's own ._* or .DS_Store files: the hint says what to do), `untrusted_project`.",
     inputSchema: projectTool({ no_minify: { type: "boolean", description: "busy-cli build --no-minify: readable code in the package, for debugging." }, bundle: { type: "boolean", description: "busy-cli build --bundle: every module in one scripts/main.js." } }),
     annotations: CHANGES,
     words: (input, env) => ["build", known(input.folder, env, "build"), ...(input.no_minify ? ["--no-minify"] : []), ...(input.bundle ? ["--bundle"] : [])],
@@ -268,7 +268,7 @@ export const TOOLS = [
     timeout: 90_000,
     title: "Switch the BUSY Bar to another firmware",
     description:
-      "Switch the emulated BUSY Bar to another firmware now; answers when it is back (from, firmware, ms). Apps and their settings stay; the running app stops; the emulator keeps this firmware after restarts. Touches no real BUSY Bar. version: latest, previous or one from firmware_get. To check an app on the older firmware: firmware_use previous, refresh, a few seconds later logs, then firmware_use latest; tell the person that you switched. Errors: firmware_unknown, firmware_switching (retry shortly), firmware_start_failed (the old firmware stays), not_running.",
+      "Switch the emulated BUSY Bar to another firmware now; answers when it is back (from, firmware, ms). Apps and their settings stay; the running app stops; the emulator keeps this firmware after restarts. Touches no real BUSY Bar. version: latest, previous or one from firmware_get. To check an app on the oldest firmware: firmware_use with the oldest version firmware_get lists (1.3.1), refresh, a few seconds later logs, then firmware_use latest; tell the person that you switched. Errors: firmware_unknown, firmware_switching (retry shortly), firmware_start_failed (the old firmware stays), not_running.",
     inputSchema: { type: "object", properties: { version: { type: "string", minLength: 1, description: "latest, previous, or a version that firmware_get lists, as 1.3.1." } }, required: ["version"], additionalProperties: false },
     // The running app stops, as at a restart; asking for the firmware that runs changes nothing.
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },

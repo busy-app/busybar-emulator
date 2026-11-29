@@ -7,6 +7,12 @@ people. One bullet is one feature, with nested bullets for the details that matt
 
 ## Unreleased
 
+## 0.1.0-beta.8
+
+- **Firmware 1.5.1 by default.** The emulated BUSY Bar runs the newest firmware, with HTTP/1.1 in `fetch` and new screens for an app's errors; 1.4.1 and 1.3.1 stay to choose under the BUSY Bar's name or with `busy-emulator firmware use`.
+- **Building on an external disk works.** On an exFAT or FAT disk, `busy-emulator build` no longer packs macOS's `._*` and `.DS_Store` files into the app.
+- **A broken package is an error, not "Built".** If the built archive holds such files or cannot be read whole, `build` says which files and where they are in the project.
+
 ## 0.1.0-beta.7
 
 - **Publishing says what happened.** After Publish to GitHub and Send to catalog you see one screen: sent, with the link, or what went wrong and Try again.

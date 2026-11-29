@@ -45,10 +45,11 @@
 //   GET    /_emu/firmware                 { firmware, firmwares, switching, pending, notice }: the one that runs, the
 //                                         others, and the one chosen for the next restart
 //   POST   /_emu/firmware  {"version": "latest" | "previous" | "<version>"}   the BUSY Bar restarts on that firmware;
-//                                         answered once it is up: { firmware, from, changed, ms, pending }
+//                                         answered once it is up: { firmware, from, changed, ms, pending }. Asking
+//                                         for the one that runs restarts nothing but keeps it as the choice.
 //   POST   /_emu/firmware  {"version": ..., "when": "restart"}   the firmware is chosen for the BUSY Bar's next
 //                                         restart, whoever restarts it; answered at once: { firmware, pending, changed }.
-//                                         Asking for the one that runs clears the choice.
+//                                         Asking for the one that runs clears the choice and keeps it.
 // A refusal of these is { code, error, hint? } with a status of 4xx or 5xx, as /_emu/record's are.
 import { statSync } from "node:fs";
 import { createServer, STATUS_CODES } from "node:http";
@@ -989,8 +990,8 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
   /**
    * Switches the BUSY Bar to `wanted` ("latest", "previous" or a version): resolves with { firmware, from, changed,
    * ms } once it is up on it, rejects with a refusal (status, code, message, hint). The one that runs already is no
-   * switch (changed: false). While a switch runs, asking for the same target waits for that switch; another target
-   * is refused.
+   * switch (changed: false), but is kept as the choice all the same. While a switch runs, asking for the same target
+   * waits for that switch; another target is refused.
    */
   function useFirmware(wanted, why) {
     if (stopping) return Promise.reject(refusal(503, "stopped", "The emulator is stopping.", null));
@@ -1009,8 +1010,22 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
       pending = null;
       tell({ state: "pending", firmware: facts(firmware), pending: null });
     }
-    if (name === firmware.name) return Promise.resolve({ firmware: facts(firmware), from: facts(firmware), changed: false, ms: 0, pending: null });
+    if (name === firmware.name) {
+      // No switch, but a choice all the same: the running one is kept as asked (the latest as the latest, any other by
+      // its number), as a switch keeps it. Without this a pinned record outlives "firmware use latest" (EMU-373).
+      keepChoice(name);
+      return Promise.resolve({ firmware: facts(firmware), from: facts(firmware), changed: false, ms: 0, pending: null });
+    }
     return startSwitch(name, why, { quiet: true });
+  }
+
+  /** Keeps `name`, the firmware that runs, as the choice: the latest as no record, any other by its number. */
+  function keepChoice(name) {
+    try {
+      dataFolder.chooseFirmware(name === choices.latest ? null : name);
+    } catch (e) {
+      device.log(`The choice of firmware ${name} could not be kept in the data folder (${e?.code ?? e?.message ?? e}): the next start runs the one chosen before.`, "warn");
+    }
   }
 
   /** The version `wanted` names (latest, previous or itself), or a refusal with firmware_unknown. */
@@ -1035,7 +1050,7 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
 
   /**
    * POST /_emu/firmware with "when": "restart": `wanted` is the firmware of the BUSY Bar's next restart, which goes on
-   * running as it is. The one that runs clears the choice. A build that cannot be loaded is refused now, not at the
+   * running as it is. The one that runs clears the choice and is kept as the next start's. A build that cannot be loaded is refused now, not at the
    * restart. Answers { firmware, pending, changed: false }; every window hears { state: "pending", firmware, pending }.
    */
   async function chooseForRestart(wanted) {
@@ -1043,8 +1058,10 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
     const name = resolveFirmware(wanted);
     if (switching) throw busy(name);
     const before = pending?.name ?? null;
-    if (name === firmware.name) pending = null;
-    else {
+    if (name === firmware.name) {
+      pending = null;
+      keepChoice(name);
+    } else {
       let next;
       try {
         next = loadFirmware(name);
@@ -1124,7 +1141,8 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
     over();
     for (const note of web.notes) log(note);
     try {
-      dataFolder.chooseFirmware(next.name);
+      // The latest is kept as the latest, not as its number: the next release's latest is the next start's (EMU-371).
+      dataFolder.chooseFirmware(next.name === choices.latest ? null : next.name);
       dataFolder.updateRecord({ firmware: next.name, apiVersion: next.apiVersion });
     } catch (e) {
       device.log(`The choice of firmware ${next.name} could not be kept in the data folder (${e?.code ?? e?.message ?? e}): the next start runs the one it ran before.`, "warn");
@@ -1282,7 +1300,7 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
     });
     // A lock cleared, rights the file system does not keep: for a person, with what the bar says.
     for (const line of dataFolder.notices) log(line);
-    if (keepLatest) dataFolder.chooseFirmware(choices.latest);
+    if (keepLatest) dataFolder.chooseFirmware(null);
     signal?.throwIfAborted();
     // A new key for every start: the folder is this server's now, and nobody is answered before the key is there.
     key = createServerKey();
@@ -1306,7 +1324,7 @@ export async function startServer({ dataDir, port = 8640, controlPort = 0, allow
       await device?.close();
       device = null;
       fallBack(`firmware ${firmware.name} did not start: ${e?.message ?? e}`, firmware.name);
-      dataFolder.chooseFirmware(choices.latest);
+      dataFolder.chooseFirmware(null);
       firmware = loadFirmware(choices.latest);
       dataFolder.updateRecord({ firmware: firmware.name, apiVersion: firmware.apiVersion });
       await startBar();

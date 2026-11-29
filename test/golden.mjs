@@ -14,7 +14,9 @@
 // afterwards. A scene that came with a firmware (SINCE: the SETUP screen of 1.4.1) is played on it and later ones.
 //
 // Goldens live in emulator/test/golden/<firmware>/<scene>.json, a folder for each firmware (the one the bar or the
-// emulator reports): the bar they came from and its front and back frames, as GET /api/screen returns them. On a
+// emulator reports): the bar they came from and its front and back frames, as GET /api/screen returns them. A firmware
+// with no golden of its own for a scene may borrow another's (test/golden/<firmware>/borrowed.json, own-emulator.mjs
+// recordingOf): its line says so; a scene that firmware changed is skipped, with the task that records it. On a
 // mismatch the tool writes bar | emulator | difference to <scene>.png in a folder of the system's temporary folder
 // (EMU_TEST_OUT when the gate runs it) and prints its path.
 //
@@ -37,7 +39,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { commandLine } from "../packages/server/arguments.mjs";
-import { appSetOf, emulatorFor, firmwareAt, outputDir, recordingsDir, totals } from "./own-emulator.mjs";
+import { appSetOf, emulatorFor, firmwareAt, outputDir, recordingOf, recordingsDir, totals } from "./own-emulator.mjs";
 import { compare, diffImage, maskOf, SCENE_MASKS } from "./golden-compare.mjs";
 import { targz } from "./package.mjs";
 import { errorApp } from "./bar-session/apps.mjs";
@@ -363,8 +365,19 @@ if (record) {
 } else {
   let failed = 0;
   let awaiting = 0;
+  let skipped = 0;
+  const reasons = {};
   for (const name of names) {
-    const file = join(goldenDir, `${name}.json`);
+    // This firmware's golden, or another's that test/golden/<firmware>/borrowed.json lends it (own-emulator.mjs).
+    const lent = recordingOf("golden", firmware, name, existsSync(join(goldenDir, `${name}.json`)));
+    if (lent.awaiting) {
+      skipped++;
+      reasons[lent.awaiting] = (reasons[lent.awaiting] ?? 0) + 1;
+      console.log(`  skip ${name}: ${lent.awaiting}`);
+      continue;
+    }
+    const file = join(lent.dir, `${name}.json`);
+    if (lent.lent) console.log(`  (${name}: not a golden of ${firmware}; ${lent.from}'s, as test/golden/${firmware}/borrowed.json says why)`);
     if (!existsSync(file) && AWAITING.has(name)) {
       // Not a check yet: the BUSY Bar session records it (docs/bar-session.md).
       awaiting++;
@@ -379,7 +392,8 @@ if (record) {
     }
     const golden = JSON.parse(readFileSync(file, "utf8"));
     const actual = await play(name);
-    const mask = maskOf(name, firmware);
+    // The masks are those of the recording's firmware: how its bar was connected when it was recorded.
+    const mask = maskOf(name, lent.from);
     const d = compare(golden, actual, mask);
     // A refused draw must be refused alike, with the same answer.
     const refusal = JSON.stringify(golden.refused ?? null) === JSON.stringify(actual.refused ?? null) ? "" : `; the draw: bar ${JSON.stringify(golden.refused ?? "200")}, emulator ${JSON.stringify(actual.refused ?? "200")}`;
@@ -394,9 +408,9 @@ if (record) {
   }
   await call("DELETE", `display/draw?application_name=${APP}`);
   await call("DELETE", `assets/upload?application_name=${APP}`);
-  const played = names.length - awaiting;
-  console.log(`${failed ? `${failed} of ${played} scenes differ from the bar on ${firmware}` : `all ${played} scenes match the bar on ${firmware}`}${awaiting ? `; ${awaiting} wait for the BUSY Bar session` : ""}`);
+  const played = names.length - awaiting - skipped;
+  console.log(`${failed ? `${failed} of ${played} scenes differ from the bar on ${firmware}` : `all ${played} scenes match the bar on ${firmware}`}${awaiting ? `; ${awaiting} wait for the BUSY Bar session` : ""}${skipped ? `; ${skipped} skipped, awaiting a recording of a BUSY Bar on ${firmware}` : ""}`);
   if (args.includes("--images")) console.log(`images: ${outputDir("golden")}`);
   await target.stop();
-  totals({ pass: played - failed, fail: failed });
+  totals({ pass: played - failed, fail: failed, skip: skipped, reasons });
 }

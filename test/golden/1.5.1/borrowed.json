@@ -1,0 +1,12 @@
+{
+  "$comment": "Scenes of 1.5.1 compared with 1.4.1's goldens until EMU-372 records a BUSY Bar on 1.5.1 (own-emulator.mjs recordingOf reads this file; golden.mjs says so on each line). Not a recording of a bar on 1.5.1.",
+  "*": {
+    "from": "1.4.1",
+    "why": "no BUSY Bar on 1.5.1 was recorded yet (EMU-372)",
+    "compared": "git diff 28c175b3 (1.4.1) 2847aa03 (1.5.1) of busybar-firmware for what the scenes draw with: canvas.c changed only in the answer to DELETE /api/display/draw (736bf05b, FW-1121); api_display.c only in that answer; lib/lvgl, lib/lvgl_addons, the fonts, gui.c, widget.c, apps_menu and lib/js_app are the same. The GUI modules that changed are nav_bar.c (ca02fcfb, FW-1284) and dialog.c (b796ed3e, FW-1310); the JS app launcher's error scene became a status scene (62f5e7f5, FW-1233). The emulator built from 1.5.1 shows 1.4.1's frames in every scene but the one named in awaiting (28.11, gate --comparison --firmware 1.5.1)."
+  },
+  "awaiting": {
+    "task": "EMU-372",
+    "system-error-syntax": "62f5e7f5 (FW-1233) rewrote the JS app launcher's error screens as status screens: the front display says \"Syntax error\" where 1.4.1 says \"Syntax error, check script.\" on two lines"
+  }
+}

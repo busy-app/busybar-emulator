@@ -16,6 +16,11 @@ const here = await firmwaresHere();
 const byApi = [...here.firmwares].filter((one) => one.available).sort((a, b) => compareApi(a.api, b.api));
 const OLDEST = byApi[0];
 const NEWEST = byApi.at(-1);
+// The first firmware whose build has console.warn: the API a hint for it asks for (1.4.1's, with 1.5.1 above it).
+const WARN_SINCE = byApi.find((one) => one.info.consoleSeverities?.includes("warn"));
+/** "a", "a and b", "a, b and c", as the hints join versions. */
+const words = (items) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items.join(""));
+const versionsOf = (keep) => byApi.filter(keep).map((one) => one.version);
 // The command's own path in this system's form, where install puts it; the texts name it as this system's shells
 // take it: on Windows a path without spaces in the form PowerShell, cmd and Git Bash all take (cli/output.mjs pasteForms).
 const WINDOWS = process.platform === "win32";
@@ -107,18 +112,21 @@ test("code that uses console.warn or the app's /api/storage with the oldest firm
   assert.equal(hints[0].message, `shared/store.ts:1, shared/store.ts:2 use /api/storage, which firmware ${OLDEST.version} lacks, but api_version is ${OLDEST.api}: the app installs on ${OLDEST.version} and fails there.`);
   const warn = hints[1];
   assert.equal(warn.message, `src/main.ts:5 uses console.warn, which firmware ${OLDEST.version} lacks, but api_version is ${OLDEST.api}: the app installs on ${OLDEST.version} and fails there.`);
-  assert.equal(warn.fix, `set api_version to ${NEWEST.api} in src/appmeta/manifest.json, or do without console.warn.`);
+  assert.equal(warn.fix, `set api_version to ${WARN_SINCE.api} in src/appmeta/manifest.json, or do without console.warn.`);
   assert.deepEqual(warn.found, [{ file: "src/main.ts", line: 5, uses: "console.warn" }]);
   assert.deepEqual(hintsOf(dir, "27.0.0").map((hint) => hint.id), ["needs_app_storage", "needs_console_warn"], "lower still: the same");
-  assert.deepEqual(hintsOf(dir, NEWEST.api), [], "with the api_version it needs: nothing to say");
+  assert.deepEqual(hintsOf(dir, WARN_SINCE.api), [], "with the api_version it needs: nothing to say");
 });
 
 test("an api_version newer than anything the code was found to use: lower api_version first, then try it on the older firmware", (t) => {
   const dir = fixture(t, NEWEST.api, { "src/main.ts": 'console.log("tick"); // console.warn later\n' });
   const hints = hintsOf(dir, NEWEST.api);
   assert.deepEqual(hints.map((hint) => hint.id), ["api_version_higher_than_needed"]);
-  assert.equal(hints[0].message, `api_version is ${NEWEST.api}, but the code uses nothing only ${NEWEST.version} has (/api/storage, console.warn): BUSY Bars on ${OLDEST.version} refuse the app. A difference the code's text does not show, such as how fetch encodes a URL, may still need ${NEWEST.version}; a dependency's code is not read.`);
-  assert.equal(hints[0].fix, `if it runs on ${OLDEST.version}, set api_version to ${OLDEST.api} in src/appmeta/manifest.json, then try it there:\n  ${CLI} firmware use ${OLDEST.alias}`);
+  // Kept to every firmware above the oldest; refused by every one below the newest, which a lower api_version wins back.
+  const only = versionsOf((one) => compareApi(one.api, OLDEST.api) > 0);
+  const refusing = versionsOf((one) => compareApi(one.api, NEWEST.api) < 0);
+  assert.equal(hints[0].message, `api_version is ${NEWEST.api}, but the code uses nothing only ${words(only)} ${only.length === 1 ? "has" : "have"} (/api/storage, console.warn): BUSY Bars on ${words(refusing)} refuse the app. A difference the code's text does not show, such as how fetch encodes a URL, may still need ${words(only)}; a dependency's code is not read.`);
+  assert.equal(hints[0].fix, `if it runs on ${words(refusing)}, set api_version to ${OLDEST.api} in src/appmeta/manifest.json, then try it there:\n  ${CLI} firmware use ${OLDEST.alias ?? OLDEST.version}`);
   assert.deepEqual(hintsOf(fixture(t, OLDEST.api, { "src/main.ts": 'console.log("tick");\n' }), OLDEST.api), [], "the oldest firmware's api_version and plain code: nothing");
   assert.deepEqual(hintsOf(dir, "27.15"), [], "no api_version of three numbers: nothing to say from");
 });
@@ -162,5 +170,5 @@ test("check --json carries the hints in firmware_hints and the text lists them u
   const high = fixture(t, NEWEST.api, { "src/main.ts": 'console.log("x");\n' });
   const out = [];
   await main(["check", high], { ctx, sys: { cwd: () => high }, commands, out: (line) => out.push(line), err: (line) => out.push(line) });
-  assert.match(out.join("\n"), new RegExp(`\\n {4}Change: if it runs on \\S+, set api_version to \\S+ in src/appmeta/manifest\\.json, then try it there:\\n {6}${CLI_SAID.replace(/\./g, "\\.")} firmware use previous\\n`));
+  assert.match(out.join("\n"), new RegExp(`\\n {4}Change: if it runs on [^,]+, set api_version to \\S+ in src/appmeta/manifest\\.json, then try it there:\\n {6}${CLI_SAID.replace(/\./g, "\\.")} firmware use ${(OLDEST.alias ?? OLDEST.version).replace(/\./g, "\\.")}\\n`));
 });

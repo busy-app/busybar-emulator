@@ -1,7 +1,8 @@
 // An app's settings file (appmeta/settings.json), checked as the firmware checks it when it loads the app's settings
-// (lib/js_app/js_app_settings.c, js_app_settings_parse; firmwares 1.3.1 and 1.4.1): the same order, the first problem
-// found, in the firmware's words with the field's path in front ("Field 'a.b': key 'options' is missing"). A bar that
-// meets such a file shows "Settings file is invalid." and says no more; this says which field.
+// (lib/js_app/js_app_settings.c, js_app_settings_parse; firmwares 1.3.1, 1.4.1 and 1.5.1, whose lib/js_app is
+// 1.4.1's): the same order, the first problem found, in the firmware's words with the field's path in front ("Field
+// 'a.b': key 'options' is missing"). A bar that meets such a file shows "Settings file is invalid." (1.5.1: "Invalid
+// settings file") and says no more; this says which field.
 //
 // By the firmware's code, not checked on a device; the emulated bar runs that code, and a test holds this module to
 // what it logs. Stricter than the firmware in one place, where its documented schema is (documentation/JavaScript

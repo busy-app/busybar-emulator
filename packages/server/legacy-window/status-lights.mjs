@@ -4,7 +4,7 @@
 // /emulator/stage3d/frame/status-lights.mjs: stage3d.mjs). It imports nothing and touches nothing: plain functions of
 // the state the event "lights" gives and of the ms since the firmware started the preset.
 //
-// The firmware, applications/services/status_lights (the same in 1.3.1 and 1.4.1). status_lights_run_preset() hands
+// The firmware, applications/services/status_lights (the same in 1.3.1, 1.4.1 and 1.5.1). status_lights_run_preset() hands
 // the preset to the BUSY Bar's other processor, where status_lights_backend.c runs it in real time: the preset's run()
 // at once, then every period_ms on a periodic timer (status_lights_do_run_preset, status_lights_run_pattern). Each run
 // gives the color the LEDs show until the next one. A preset with repeat_count > 0 stops after that many runs, and the

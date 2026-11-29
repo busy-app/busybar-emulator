@@ -261,7 +261,7 @@ before(async () => {
   app = await launch({ server: "real", welcomed: true });
   await app.waitWindow("device");
   await until(() => page(`document.querySelector("#link")?.classList.contains("live")`), "the page connected");
-  await until(async () => (await label()) === "Firmware 1.4.1", "the firmware's label");
+  await until(async () => (await label()) === "Firmware 1.5.1", "the firmware's label");
   // Weather asks for the API of 1.4.1, Clock for that of 1.3.1; Forecast and Radar are projects (below).
   await install("app.test.weather", "Weather", "27.15.0");
   await install("app.test.clock", "Clock", "27.14.0");
@@ -284,7 +284,7 @@ after(async () => {
 
 test("the list under the name; a choice waits for the restart, stays after the page loads again, and is taken back", { skip }, async () => {
   assert.equal(await page(`document.querySelector("#firmware").classList.contains("behind")`), false);
-  assert.equal(await page(`document.querySelector("#api").textContent`), "API 27.15.0");
+  assert.equal(await page(`document.querySelector("#api").textContent`), "API 27.16.0");
   // The card's row: the back display, what the BUSY Bar is (its name and the firmware's line on top, Restart and the
   // uptime with the firmware that waits at the foot), the controls (the address with Copy and Local Web, the settings).
   assert.deepEqual(await page(`[...document.querySelector(".device-body").children].map((el) => el.className)`), ["oled-frame", "device-about", "device-controls"]);
@@ -293,25 +293,28 @@ test("the list under the name; a choice waits for the restart, stays after the p
 
   await click("#firmware");
   await until(() => page(`Boolean(document.querySelector(".fw-menu"))`), "the list open");
-  assert.equal(await page(`document.querySelector(".fw-menu .menu-head").textContent`), "Apps, their data and settings stay. The catalog checks apps against the latest, 1.4.1.");
+  assert.equal(await page(`document.querySelector(".fw-menu .menu-head").textContent`), "Apps, their data and settings stay. The catalog checks apps against the latest, 1.5.1.");
+  // Three firmwares, newest first; the oldest is named by its number only.
   assert.deepEqual(await listed(), [
-    ["1.4.1", "true", ["1.4.1, latest, API 27.15.0", "Storage for apps, console.warn, fetch encodes URLs"]],
-    ["1.3.1", "false", ["1.3.1, previous, API 27.14.0"]],
+    ["1.5.1", "true", ["1.5.1, latest, API 27.16.0", "HTTP/1.1 and chunked bodies in fetch, new app error screens"]],
+    ["1.4.1", "false", ["1.4.1, previous, API 27.15.0", "Storage for apps, console.warn, fetch encodes URLs"]],
+    ["1.3.1", "false", ["1.3.1, API 27.14.0"]],
   ]);
   await click(`.fw-menu .menu-item[data-version="1.3.1"]`);
   await until(() => page(`!document.querySelector("#fw-pending").hidden`), "the line over Restart");
   assert.deepEqual(await pending(), PENDING_131);
   // Its words are shortened: its descriptor is the whole sentence (the window's tooltips; no title on worded elements).
   assert.deepEqual(await page(`[document.querySelector("#fw-pending").dataset.tip, document.querySelector("#fw-pending").getAttribute("title")]`), ["Restart to switch to firmware 1.3.1", null]);
-  assert.equal(await label(), "Firmware 1.4.1", "the label names the firmware that runs");
+  assert.equal(await label(), "Firmware 1.5.1", "the label names the firmware that runs");
   assert.equal(await page(`document.querySelector("#power-restart").classList.contains("solid")`), true);
   assert.equal((await useFirmware("1.3.1", "restart")).body.pending.version, "1.3.1", "the server has it");
 
   await click("#firmware");
   await until(() => page(`Boolean(document.querySelector(".fw-menu"))`), "the list open again");
   assert.deepEqual(await listed(), [
-    ["1.4.1", "false", ["1.4.1, latest, API 27.15.0", "Storage for apps, console.warn, fetch encodes URLs", "Running now"]],
-    ["1.3.1", "true", ["1.3.1, previous, API 27.14.0", "After restart"]],
+    ["1.5.1", "false", ["1.5.1, latest, API 27.16.0", "HTTP/1.1 and chunked bodies in fetch, new app error screens", "Running now"]],
+    ["1.4.1", "false", ["1.4.1, previous, API 27.15.0", "Storage for apps, console.warn, fetch encodes URLs"]],
+    ["1.3.1", "true", ["1.3.1, API 27.14.0", "After restart"]],
   ]);
   assert.equal(await page(`getComputedStyle(document.querySelector(".fw-state.pending")).color === getComputedStyle(document.querySelector("#fw-pending")).color`), true, "After restart in the red of the line");
   await click("#firmware");
@@ -326,10 +329,10 @@ test("the list under the name; a choice waits for the restart, stays after the p
   // The one that runs, chosen again: nothing waits any more.
   await click("#firmware");
   await until(() => page(`Boolean(document.querySelector(".fw-menu"))`), "the list open");
-  await click(`.fw-menu .menu-item[data-version="1.4.1"]`);
+  await click(`.fw-menu .menu-item[data-version="1.5.1"]`);
   await until(() => page(`document.querySelector("#fw-pending").hidden`), "the line gone");
   assert.equal(await page(`document.querySelector("#power-restart").classList.contains("solid")`), false);
-  assert.equal((await useFirmware("1.4.1", "restart")).body.pending, null);
+  assert.equal((await useFirmware("1.5.1", "restart")).body.pending, null);
 });
 
 test("Restart BUSY Bar applies the choice; while it switches the card says so; on 1.3.1 the label is marked, with no tooltip", { skip }, async () => {
@@ -461,7 +464,7 @@ test("Start starts the copy on the BUSY Bar, so its API decides; Refresh builds 
   assert.equal(await label(), "Firmware 1.3.1");
 });
 
-test("Switch to 1.4.1 and run: the BUSY Bar switches now, then the app starts", { skip }, async () => {
+test("Switch to 1.4.1 and run: the BUSY Bar switches now to the oldest firmware that runs the app, then the app starts", { skip }, async () => {
   await clickInRow(`${row("app.test.weather")} button[aria-label="Start Weather"]`);
   await until(() => page(`Boolean(document.querySelector(".fw-dialog"))`), "the dialog");
   assert.equal(await page(`document.querySelector(".fw-dialog .run-alt .btn")`), null, "an app with no project has no manifest to open");
@@ -469,8 +472,13 @@ test("Switch to 1.4.1 and run: the BUSY Bar switches now, then the app starts", 
   await until(async () => (await label()) === "Firmware 1.4.1", "the BUSY Bar on 1.4.1", 30_000);
   await until(() => page(`Boolean(document.querySelector('${row("app.test.weather")}.on'))`), "Weather running", 30_000);
   assert.equal(await page(`Boolean(document.querySelector('${row("app.test.weather")} .fw-chip'))`), false, "no mark on 1.4.1");
-  assert.equal(await page(`document.querySelector("#firmware").classList.contains("behind")`), false);
+  // 1.4.1 is the previous, not the latest: the label stays marked.
+  assert.equal(await page(`document.querySelector("#firmware").classList.contains("behind")`), true);
   await page(`fetch("/api/apps/quit", { method: "POST" }).then((r) => r.status)`);
+  // Back on the latest for the tests after this one.
+  assert.equal((await useFirmware("latest", "now")).status, 200);
+  await until(async () => (await label()) === "Firmware 1.5.1", "the BUSY Bar on 1.5.1", 30_000);
+  assert.equal(await page(`document.querySelector("#firmware").classList.contains("behind")`), false);
 });
 
 test("the BUSY Bar's card at 1920, 1600, 1440, 1300, 1280 and the smallest window: its layout for its width, nothing runs out of it, in every state", { skip, timeout: 600_000 }, async (t) => {
@@ -540,8 +548,8 @@ test("a firmware kept for the BUSY Bar that this emulator does not have: the win
   process.kill(pid, "SIGKILL");
   await until(() => app.run((shell, _e, n) => shell.keeper.starts > n && shell.keeper.state.name === "ready", starts), "the server started again", 60_000);
   await until(() => page(`!document.querySelector("#fw-toast").hidden`).catch(() => false), "the window's notice", 30_000);
-  assert.equal(await page(`document.querySelector("#fw-toast-said").textContent`), "The BUSY Bar runs firmware 1.4.1, the latest: this emulator does not have firmware 1.2.0. It ran 1.2.0 before.");
-  assert.equal(await label(), "Firmware 1.4.1");
+  assert.equal(await page(`document.querySelector("#fw-toast-said").textContent`), "The BUSY Bar runs firmware 1.5.1, the latest: this emulator does not have firmware 1.2.0. It ran 1.2.0 before.");
+  assert.equal(await label(), "Firmware 1.5.1");
   if (SHOTS) {
     await resize(1440);
     const png = await app.run(async (shell) => (await shell.windows.current.win.webContents.capturePage()).toPNG().toString("base64"));

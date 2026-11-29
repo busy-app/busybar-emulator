@@ -9,8 +9,10 @@
 //   key                 the server's key (ADR-0012; made by EMU-009 with privateFile below)
 //   bar/ext             the emulated BUSY Bar's storage: installed apps, their data and settings. One BUSY Bar whatever
 //                       the firmware, as a real one keeps its apps when its firmware is replaced (EMU-318)
-//   bar/chosen-firmware.json  the firmware the BUSY Bar was last switched to, { "version": "1.3.1" }: what the next start runs
-//                       when it is not told (keptFirmware, keepFirmware below; EMU-320)
+//   bar/chosen-firmware.json  the firmware the BUSY Bar was last switched to, { "version": "1.3.1", "pinned": true }:
+//                       what the next start runs when it is not told (readChosenFirmware below; EMU-320). No file:
+//                       the latest of whichever emulator starts, so a BUSY Bar switched back to the latest follows the
+//                       next release's latest (EMU-371)
 //
 // What the server makes here, it makes for the user alone (0700 folders, 0600 files; on Windows rights come from the
 // folder above, and %LOCALAPPDATA% is the user's alone) and never through a link: a link where the server would make
@@ -744,9 +746,18 @@ function setAsideNotice(root, { from, to, why, aside }) {
 }
 
 /**
+ * What 0.1.0-beta.6 and beta.7 wrote for the latest firmware: they recorded every choice by its number, the latest
+ * too, and their latest was 1.4.1. A record of theirs (no "pinned") naming it is read as the latest, so that a BUSY Bar
+ * switched back to the latest there (`firmware use latest`, as their texts for agents advised) follows a newer
+ * release's latest; choosing 1.4.1 there was choosing the newest. Any other number of theirs is kept as it is.
+ */
+const LATEST_BEFORE_PINNED = "1.4.1";
+
+/**
  * The firmware the BUSY Bar of the data folder `root` was last switched to (bar/chosen-firmware.json): { version,
- * problem }, version null when none was chosen, `problem` saying why a record that is there cannot be read. Only reads:
- * a server asks before it takes the folder's lock, so that the lock names the firmware from the start.
+ * problem }, version null when none was chosen or the latest was (no file, or a record of an earlier release naming
+ * its latest: LATEST_BEFORE_PINNED), `problem` saying why a record that is there cannot be read. Only reads: a server
+ * asks before it takes the folder's lock, so that the lock names the firmware from the start.
  */
 export function readChosenFirmware(root) {
   const file = join(root, "bar", "chosen-firmware.json");
@@ -759,8 +770,9 @@ export function readChosenFirmware(root) {
   }
   if (text === null) return { version: null, problem: null };
   try {
-    const version = JSON.parse(text)?.version;
-    if (typeof version === "string" && version) return { version, problem: null };
+    const record = JSON.parse(text);
+    const version = record?.version;
+    if (typeof version === "string" && version) return { version: record.pinned !== true && version === LATEST_BEFORE_PINNED ? null : version, problem: null };
   } catch {
     // Said below.
   }
@@ -783,13 +795,14 @@ export function readChosenFirmware(root) {
  * @param {object} [o.migrations] for tests: the steps between formats (MIGRATIONS)
  * @returns {Promise<{ root: string, barDir: string, format: number, created: boolean, migrated: object | null,
  *   lockFile: string, rightsKept: boolean, notices: string[], chosenFirmware: () => { version: string | null,
- *   problem: string | null }, chooseFirmware: (version: string) => void, updateRecord: (fields: object) => void,
+ *   problem: string | null }, chooseFirmware: (version: string | null) => void, updateRecord: (fields: object) => void,
  *   release: () => void }>} `barDir` is bar, whose ext plays the BUSY Bar's /ext. `created`: the folder had no
  *   format record and has one now — a new folder. `migrated`: { from, to, setAside } when it was of an older format;
  *   setAside names where its contents went when they could not be moved, null when they were. `rightsKept`: false where the file system does not keep the user-alone rights the files
  *   were made with. `notices`: what a person should hear about the folder (a lock cleared, rights not kept), a line
  *   each. chosenFirmware() reads bar/chosen-firmware.json: the version the BUSY Bar was last switched to, null when
- *   none was chosen; `problem` says why a record that is there could not be read. chooseFirmware() writes it.
+ *   none was chosen; `problem` says why a record that is there could not be read. chooseFirmware() writes it: a
+ *   version pinned, or null for the latest, which removes it.
  *   updateRecord() adds `fields` to what the lock says (the firmware that runs now), while the lock is this server's.
  *   release() lets go of the lock; calling it again does nothing.
  */
@@ -834,7 +847,13 @@ export async function openDataFolder(root, { record = {}, signal, processInfo: i
     }
     const chosenFile = join(barDir, "chosen-firmware.json");
     const chosenFirmware = () => readChosenFirmware(root);
-    const chooseFirmware = (version) => void privateFile(chosenFile, JSON.stringify({ version }) + "\n");
+    // The latest (null) is no record: the next start runs the latest of whichever emulator starts. Any other firmware is
+    // pinned by its number. Both are read by every release since beta.6 (one that lacks the number falls back to its
+    // latest and says so once), so the data folder's format stays.
+    const chooseFirmware = (version) => {
+      if (version === null) rmSync(chosenFile, { force: true });
+      else privateFile(chosenFile, JSON.stringify({ version, pinned: true }) + "\n");
+    };
     const updateRecord = (fields) => {
       if (released) return;
       Object.assign(lock.record, fields, { nonce: lock.nonce });

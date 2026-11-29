@@ -5,7 +5,7 @@
 // free port of 127.0.0.1, with a new data folder in the system's temporary folder, on the firmware --firmware names.
 // When the suite ends — by itself, by an error, or stopped with Ctrl+C — the server is stopped and the folder removed.
 // So suites can run side by side, and none needs an emulator started by hand.
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,34 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
  */
 export function recordingsDir(suite, firmware) {
   return join(recordingsRoot(), suite, firmware);
+}
+
+/**
+ * What a scene of `suite` on `firmware` is compared with when there is no recording of a BUSY Bar on that firmware
+ * for it: test/<suite>/<firmware>/borrowed.json says, written by hand with the firmware's diff at hand.
+ *
+ *   "<scene>": { "from": "<firmware>", "why", "compared" }  the scene is compared with that firmware's recording
+ *   "*": { "from", "why", "compared" }                      the same for every scene not named otherwise
+ *   "awaiting": { "task": "EMU-372", "<scene>": "<why>" }   the firmware changed what the scene shows: it is skipped,
+ *                                                            with the reason, until the task records the BUSY Bar
+ *
+ * A recording of the firmware's own always wins: recording (--record) replaces the borrowed file's word for a scene.
+ * Returns { dir, from, lent, awaiting }: the folder to read the scene's recording from, the firmware of that
+ * recording, the entry it was lent by (null for the firmware's own), and the skip's reason (null unless awaiting).
+ * `own`: whether the firmware has its own recording of the scene (the suite knows its file names).
+ */
+export function recordingOf(suite, firmware, scene, own) {
+  const dir = recordingsDir(suite, firmware);
+  const none = { dir, from: firmware, lent: null, awaiting: null };
+  const file = join(dir, "borrowed.json");
+  if (own || !existsSync(file)) return none;
+  const borrowed = JSON.parse(readFileSync(file, "utf8"));
+  const waits = borrowed.awaiting ?? {};
+  if (Object.hasOwn(waits, scene) && scene !== "task") {
+    return { ...none, awaiting: `awaiting a recording of a BUSY Bar on ${firmware} (${waits.task}): ${waits[scene]}` };
+  }
+  const lent = (Object.hasOwn(borrowed, scene) && !["$comment", "*", "awaiting"].includes(scene) ? borrowed[scene] : null) ?? borrowed["*"] ?? null;
+  return lent ? { dir: recordingsDir(suite, lent.from), from: lent.from, lent, awaiting: null } : none;
 }
 
 /**

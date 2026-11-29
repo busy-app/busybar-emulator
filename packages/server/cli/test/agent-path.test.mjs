@@ -221,11 +221,56 @@ test("build passes busy-cli build's own options: --no-minify, --bundle, --emit, 
   const built = await call(["build", "--no-minify", "--bundle"], ctx, sys);
   assert.equal(built.code, 0, JSON.stringify(built.json));
   assert.deepEqual(sys.tools.at(-1).args.slice(1), ["build", "--no-minify", "--bundle"]);
-  const elsewhere = await call(["build", "--emit", "both", "--out", "out", "--tgz-name", "{id}-{version}.tgz"], ctx, { ...sys, runTool: async (s, request) => (sys.tools.push(request), mkdirSync(path.join(dir, "out"), { recursive: true }), writeFileSync(path.join(dir, "out", "app.you.pomodoro-1.2.0.tgz"), "x"), { code: 0, signal: null, output: "" }) });
+  const elsewhere = await call(["build", "--emit", "both", "--out", "out", "--tgz-name", "{id}-{version}.tgz"], ctx, { ...sys, runTool: async (s, request) => (sys.tools.push(request), mkdirSync(path.join(dir, "out"), { recursive: true }), writeFileSync(path.join(dir, "out", "app.you.pomodoro-1.2.0.tgz"), targz(POMODORO)), { code: 0, signal: null, output: "" }) });
   assert.deepEqual(sys.tools.at(-1).args.slice(1), ["build", "--emit", "both", "--out", path.join(dir, "out"), "--tgz-name", "{id}-{version}.tgz"]);
   assert.equal(elsewhere.json.package, path.join(dir, "out", "app.you.pomodoro-1.2.0.tgz"));
   for (const wrong of [["--emit", "zip"], ["--emit", "dir", "--tgz-name", "a.tgz"], ["--tgz-name", "a/b.tgz"], ["--addr", "10.0.4.20"]]) assert.equal((await call(["build", ...wrong], ctx, sys)).json.code, "usage", wrong.join(" "));
   for (const name of ["dev"]) for (const flag of ["--no-minify", "--bundle"]) assert.ok(commands.find((one) => one.name === name).options[flag], `${name} ${flag}`);
+});
+
+const POMODORO = { "app.you.pomodoro/appmeta/manifest.json": JSON.stringify({ format_version: 1, id: "app.you.pomodoro", name: "Pomodoro", version: "1.2.0", api_version: "0.1.0" }), "app.you.pomodoro/scripts/main.js": "draw();\n" };
+
+// EMU-369: on exFAT busy-cli's archive held the "._" files macOS makes there, and macOS's tar read it as cut short;
+// build said "Built" all the same. The archive is now read whole first, and build fails on what is wrong with it.
+test("build reads the archive busy-cli made: one cut short is broken_package, one with ._* or .DS_Store is mac_files; neither says Built", async (t) => {
+  const { root, ctx } = setup(t);
+  const dir = busyProject(root, ctx);
+  const archive = path.join(dir, "dist", "app.you.pomodoro.tgz");
+  const making = (bytes) => ({ ...barSystem(dir), runTool: async () => (mkdirSync(path.dirname(archive), { recursive: true }), writeFileSync(archive, bytes), { code: 0, signal: null, output: "Done" }) });
+  const text = async (bytes) => {
+    const out = [];
+    const err = [];
+    const code = await main(["build"], { ctx, sys: making(bytes), commands, out: (line) => out.push(line), err: (line) => err.push(line) });
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  };
+  const clean = await call(["build"], ctx, making(targz(POMODORO)));
+  assert.equal(clean.code, 0, JSON.stringify(clean.json));
+  assert.equal(clean.json.package, archive);
+  assert.match((await text(targz(POMODORO))).out, /^Built /m);
+  const mac = await call(["build"], ctx, making(targz({ ...POMODORO, "app.you.pomodoro/scripts/._main.js": "x", "app.you.pomodoro/.DS_Store": "x" })));
+  assert.equal(mac.code, 1);
+  assert.equal(mac.json.code, "mac_files");
+  assert.deepEqual(mac.json.entries.sort(), ["app.you.pomodoro/.DS_Store", "app.you.pomodoro/scripts/._main.js"]);
+  assert.match(mac.json.message, /2 files macOS made by itself/);
+  // On macOS building again gives the same archive: the emulator's tar was not used. Elsewhere the files are the
+  // project's own, named where they are in it: busy-cli copies src/appmeta/ as it is.
+  if (process.platform === "darwin") {
+    assert.match(mac.json.hint, /did not pack with the emulator's tar.*building again gives the same archive.*computer's own disk/);
+    assert.doesNotMatch(mac.json.hint, /run .* again/i);
+  }
+  mkdirSync(path.join(dir, "src", "appmeta"), { recursive: true });
+  const elsewhere = await call(["build"], { ...ctx, platform: "linux" }, making(targz({ ...POMODORO, "app.you.pomodoro/appmeta/.DS_Store": "x", "app.you.pomodoro/appmeta/._manifest.json": "x" })));
+  assert.equal(elsewhere.json.code, "mac_files");
+  assert.deepEqual(elsewhere.json.sources.sort(), ["src/appmeta/.DS_Store", "src/appmeta/._manifest.json"]);
+  assert.match(elsewhere.json.hint, /^Delete them from the project \(src\/appmeta\/\.DS_Store, src\/appmeta\/\._manifest\.json\): they are files of macOS, not of the app\. Then run .* build/);
+  const whole = targz(POMODORO);
+  const cut = await call(["build"], ctx, making(whole.subarray(0, whole.length - 30)));
+  assert.equal(cut.code, 1);
+  assert.equal(cut.json.code, "broken_package");
+  assert.match(cut.json.message, /cannot be read whole: its gzip stream is cut off or damaged/);
+  const said = await text(whole.subarray(0, whole.length - 30));
+  assert.equal(said.code, 1);
+  assert.doesNotMatch(`${said.out}\n${said.err}`, /Built/);
 });
 
 test("install <file.tgz>: a package from a trusted folder goes up as busy-cli sends it; from another folder, untrusted_package", async (t) => {

@@ -31,7 +31,7 @@ async function useFirmware(version) {
 const label = () => app.page(`document.querySelector("#firmware").textContent`);
 
 test("the window lives through a switch and shows the new firmware; the local web is loaded again; no death is counted", options, async () => {
-  await until(async () => (await label()) === "Firmware 1.4.1", "the firmware's label");
+  await until(async () => (await label()) === "Firmware 1.5.1", "the firmware's label");
   // Marks that a reload of either page would take away.
   await app.page(`window.beforeTheSwitch = true`);
   await app.run((_shell, electron) => electron.Menu.getApplicationMenu().getMenuItemById("app-settings").click());
@@ -39,7 +39,7 @@ test("the window lives through a switch and shows the new firmware; the local we
   await app.run((shell) => shell.windows.localWeb.win.webContents.executeJavaScript("window.beforeTheSwitch = true"));
   const pid = (await app.run((shell) => shell.keeper.pids())).server;
 
-  const switched = await useFirmware("previous");
+  const switched = await useFirmware("1.3.1");
   assert.equal(switched.status, 200, JSON.stringify(switched.body));
   assert.equal(switched.body.firmware.version, "1.3.1");
 
@@ -65,5 +65,5 @@ test("a server that dies after the switch is started again on the firmware chose
   assert.equal(lock.firmware, "1.3.1");
   await app.waitWindow("device");
   await until(async () => (await label().catch(() => null)) === "Firmware 1.3.1", "the label after the restart");
-  assert.equal((await useFirmware("latest")).body.firmware.version, "1.4.1");
+  assert.equal((await useFirmware("latest")).body.firmware.version, "1.5.1");
 });
