@@ -16,7 +16,8 @@ function setup({ hidden, devicePreloadPath = null, platform = "darwin", systemDa
       this.options = options;
       this.calls = [];
       this.minimized = false;
-      this.webContents = { loadURL: (url) => (this.calls.push(`load ${url}`), Promise.resolve()) };
+      this.webContents = new EventEmitter();
+      this.webContents.loadURL = (url) => (this.calls.push(`load ${url}`), Promise.resolve());
       made.push(this);
     }
     loadURL(url) {
@@ -175,6 +176,28 @@ test("focus brings the window to the front, restoring it when it is minimized", 
   assert.equal(windows.focus(), true);
   assert.deepEqual(made[0].calls.slice(1), ["restore", "show", "focus"]);
   assert.equal(windows.raised, 1);
+});
+
+test("a Linux device window shows once even when its first paint waits for it to be visible", () => {
+  for (const paintFirst of [false, true]) {
+    const { windows, made } = setup({ hidden: false, platform: "linux" });
+    windows.showDevice();
+    const [win] = made;
+    if (paintFirst) win.emit("ready-to-show");
+    else win.webContents.emit("did-finish-load");
+    assert.equal(win.calls.at(-1), "show");
+    if (paintFirst) win.webContents.emit("did-finish-load");
+    else win.emit("ready-to-show");
+    assert.equal(win.calls.filter((call) => call === "show").length, 1);
+  }
+});
+
+test("loading a hidden Linux device page never shows its window", () => {
+  const { windows, made } = setup({ hidden: true, platform: "linux" });
+  windows.showDevice();
+  made[0].webContents.emit("did-finish-load");
+  made[0].emit("ready-to-show");
+  assert.ok(!made[0].calls.includes("show"));
 });
 
 test("a hidden run does all of it and puts nothing on the screen", () => {

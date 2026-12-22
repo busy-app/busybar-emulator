@@ -182,11 +182,15 @@ export function createWindows({ BrowserWindow, registry, config, preloadPath, de
     });
     registry.register(win.webContents, rules[kind]);
     const entry = { kind, win, presented: false };
-    // The window appears once its page has something to show.
-    win.once("ready-to-show", () => {
+    const present = () => {
+      if (entry.presented) return;
       entry.presented = true;
       if (onScreen) win.show();
-    });
+    };
+    win.once("ready-to-show", present);
+    // On headless Wayland, first paint can wait for visibility. Use the load fallback on Linux
+    // regardless of display server so startup does not depend on detecting the renderer.
+    if (onScreen && platform === "linux" && kind === "device") win.webContents.once("did-finish-load", present);
     const previous = current;
     current = entry;
     win.on("closed", () => {
